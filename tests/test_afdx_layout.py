@@ -31,25 +31,19 @@ MAC = {"A": "02:00:00:12:34:20", "B": "02:00:00:12:34:40"}
 SRC_MAC_BYTES = range(6, 12)
 
 
-# >>> TEMPORARY OLD-API ADAPTER (tests-first run only; replaced when the fix lands)
-SCHEMA_VERSION = "1.0"
-OLD_VL_FIELDS = {"interface_id": 1}
-
-
 def build(vl: dict, sn: int, network: str, payload: bytes | None = None) -> bytes:
-    return bytes(afdx.build_frame(vl, sn, payload))
-# <<< TEMPORARY OLD-API ADAPTER
+    return bytes(afdx.build_frame(vl, sn, network, payload))
 
 
 def make_vl(n_app: int = 64, **kw) -> dict:
     """VL 258 = 0x0102: asymmetric, so a byte swap changes the answer."""
     return {"vl_id": 258, "bag_ms": 16, "lmax_bytes": 1518, "skew_max_ms": 2, "src_ip": "10.1.2.3",
             "src_mac_user_id": USER_ID, "udp_src_port": 5000, "udp_dst_port": 5001,
-            "app_payload_bytes": n_app, "networks": ["A", "B"], "initial_sn": 7, **OLD_VL_FIELDS, **kw}
+            "app_payload_bytes": n_app, "networks": ["A", "B"], "initial_sn": 7, **kw}
 
 
 def make_config(*vls: dict) -> dict:
-    return {"schema_version": SCHEMA_VERSION,
+    return {"schema_version": "2.0",
             "redundancy": {"integrity_check": True, "resync_rule": "drop_with_resync"},
             "virtual_links": list(vls)}
 

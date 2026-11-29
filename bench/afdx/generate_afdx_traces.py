@@ -39,7 +39,7 @@ def make_vl(vl_id: int, bag: int, rng: random.Random) -> dict:
     return {
         "vl_id": vl_id, "name": f"vl_{vl_id}", "bag_ms": bag, "lmax_bytes": 128,
         "skew_max_ms": bag * 0.25, "src_ip": f"10.1.{vl_id >> 8}.{vl_id & 0xFF}",
-        "src_mac_user_id": 0x0100 + vl_id, "interface_id": 0,
+        "src_mac_user_id": 0x0100 + vl_id,
         "udp_src_port": 4000 + vl_id, "udp_dst_port": 5000 + vl_id,
         "app_payload_bytes": PAYLOAD, "networks": ["A", "B"],
         "initial_sn": rng.randint(1, 200),   # <=200 so a 40-frame run never wraps by accident
@@ -213,9 +213,9 @@ def render(f: dict, rng: random.Random) -> bytes:
     vl = dict(f["vl_cfg"])
     if f["src_user"] is not None:
         vl["src_mac_user_id"] = f["src_user"]
-    raw = bytearray(bytes(afdx.build_frame(vl, f["sn"])))
+    raw = bytearray(bytes(afdx.build_frame(vl, f["sn"], f["net"])))
     n_app = vl["app_payload_bytes"]
-    if f["mod"] == "fault":                       # flip 1-3 bits in the app region; checksum stale
+    if f["mod"] == "fault":                       # flip 1-3 bits in the app region (never the trailer); checksum stale
         while True:
             trial = bytearray(raw)
             for pos in rng.sample(range(n_app), rng.randint(1, 3)):
@@ -237,12 +237,12 @@ def preamble(vls: list[dict], rule: str) -> str:
     lines = ["ARINC 664 Part 7 capture. Networks A and B were captured separately (netA / netB pcaps).",
              "Per virtual link:"]
     for v in vls:
-        mac = afdx.src_mac(v["src_mac_user_id"], v["interface_id"])
+        mac_a, mac_b = (afdx.src_mac(v["src_mac_user_id"], net) for net in ("A", "B"))
         lines.append(
             f"  VL {v['vl_id']}: BAG {v['bag_ms']} ms (MINIMUM gap between consecutive frames on one "
             f"network; longer gaps are allowed); SkewMax {v['skew_max_ms']} ms (max arrival difference "
             f"between the A and B copy of the same frame); Lmax {v['lmax_bytes']} bytes including the "
-            f"4-byte FCS; registered source MAC {mac}.")
+            f"4-byte FCS; registered source MAC {mac_a} on network A and {mac_b} on network B.")
     lines += [
         "Integrity check, per VL and per network: the first frame is accepted; a later frame is accepted "
         "only if its sequence number is the previous plus 1 or plus 2 (255 wraps to 1; 0 is reserved).",
@@ -309,7 +309,7 @@ def write_scenario(sid, kind, category, vls, rows_by_vl, extras, rule, rng, out:
         "scenario_id": sid, "kind": kind, "category": category, "resync_rule": rule, "seed": seed,
         "anomalies_requested": requested,
         "violations": violations,
-        "config": {"schema_version": "1.0",
+        "config": {"schema_version": "2.0",
                    "redundancy": {"integrity_check": True, "resync_rule": rule}, "virtual_links": vls},
         "pcap": {n: str(paths[n].relative_to(out)) for n in paths},
         "preamble": preamble(vls, rule),
@@ -411,7 +411,7 @@ def main(out_dir: str | None = None):
         "by_kind": dict(Counter(m["kind"] for m in manifest if not m["category"].startswith("mixed"))),
     }
     generator = {
-        "schema_version": "1.0", "t0_epoch_s": T0, "frames_per_vl": N, "bags_ms": list(BAGS),
+        "schema_version": "2.0", "layout_version": afdx.LAYOUT_VERSION, "t0_epoch_s": T0, "frames_per_vl": N, "bags_ms": list(BAGS),
         "seeds_per_kind": SEEDS_PER_KIND, "n_mixed": N_MIXED, "n_mixed_benign": N_MIXED_BENIGN,
         "app_payload_bytes": PAYLOAD,
         "anomaly_kinds": ANOMALY_KINDS, "benign_kinds": BENIGN_KINDS,

@@ -57,7 +57,7 @@ def load_frames(pcap_a: Path, pcap_b: Path) -> list[dict]:
             frames.append({
                 "id": f"{net}{pos}", "net": net, "pos": pos, "t": float(pkt.time),
                 "vl_id": int.from_bytes(raw[4:6], "big"), "sn": raw[-1],
-                "src": raw[6:12], "len": len(raw), "payload": raw[42:],
+                "src": raw[6:12], "len": len(raw), "no_src": raw[:6] + raw[12:],
                 "udp_ok": udp_checksum_ok(raw),
             })
     frames.sort(key=lambda f: (f["t"], f["net"], f["pos"]))
@@ -79,7 +79,7 @@ def analyze(frames: list[dict], vls: dict[int, dict]) -> dict:
         last_t[key] = f["t"]
         if f["len"] + afdx.FCS_LEN > vl["lmax_bytes"]:
             found["lmax_exceeded"].add(f["id"])
-        if f["src"] != bytes.fromhex(afdx.src_mac(vl["src_mac_user_id"], vl["interface_id"]).replace(":", "")):
+        if f["src"] != bytes.fromhex(afdx.src_mac(vl["src_mac_user_id"], f["net"]).replace(":", "")):
             found["spoofed_source"].add(f["id"])
         if not f["udp_ok"]:
             found["bad_udp_checksum"].add(f["id"])
@@ -95,7 +95,7 @@ def analyze(frames: list[dict], vls: dict[int, dict]) -> dict:
             skew = vls[vl_id]["skew_max_ms"] / 1000
             if abs(a["t"] - b["t"]) > skew + TOL:
                 found["skew_violation"].add((a if a["t"] > b["t"] else b)["id"])
-            if a["payload"] != b["payload"]:
+            if a["no_src"] != b["no_src"]:      # the copies may differ only in the source MAC
                 mismatch_pairs.append((a["id"], b["id"]))
     found["ab_mismatch_pairs"] = mismatch_pairs
     return found

@@ -2,7 +2,7 @@
 
 This README explains the schema used to describe synthetic AFDX traffic, plus the code that checks configs against it and builds frames from it. It covers Sprint 01 item 4.1.
 
-The ARINC 664 spec is paywalled, so none of this comes from the spec itself. It is built from the free tutorials (Abaco's AFDX tutorial and UEI's ARINC 664 manual), which are secondary sources. 
+The ARINC 664 spec is paywalled, so none of this comes from the spec itself. It is built from secondary sources, not the ARINC 664 Part 7 text. The sources behind the frame layout are listed under "What a built frame looks like".
 
 ## What's in here
 
@@ -34,7 +34,7 @@ pip install -r requirements.txt
 python -m pytest tests/test_afdx_schema.py -v
 ```
 
-You should see 84 tests pass. Use `python -m pytest`, not plain `pytest`, so `bench` can be imported.
+You should see 84 tests pass. `tests/test_afdx_layout.py` (56 tests) checks the frame layout and source addresses, and needs no generated corpus. Use `python -m pytest`, not plain `pytest`, so `bench` can be imported.
 
 To change or add cases, edit `generate_schema_cases.py` and rerun it:
 
@@ -52,7 +52,7 @@ The schema checks one field at a time:
 - **BAG:** 1, 2, 4, 8, 16, 32, 64 or 128 ms. Nothing else.
 - **Lmax:** 64 to 1518 bytes, including the 4-byte FCS.
 - **Sequence number start:** 1 to 255. 0 is reserved for reset.
-- **Networks:** A, B, or both, no repeats.
+- **Networks:** A, B, or both, no repeats. The source MAC's interface ID is derived from the network, so it is not a config field (removed in schema version 2.0).
 - **Resync rule:** required, either `drop_with_resync` or `drop_without_resync`.
 
 `afdx_synth.py` adds the rules that need more than one field:
@@ -65,24 +65,50 @@ The schema checks one field at a time:
 
 - Destination MAC is `03:00:00:00` followed by the VL ID, so VL 258 becomes `03:00:00:00:01:02`.
 - Destination IP is `224.224.<VL ID high byte>.<VL ID low byte>`.
-- The sequence number is the very last byte. If the frame needs padding to reach the Ethernet minimum, the padding goes before it.
+- Source MAC is `02:00:00`, the 16-bit user ID, then the interface ID shifted left 5 bits. The interface ID is 1 on network A and 2 on network B, so user ID `0x1234` is `02:00:00:12:34:20` on A and `02:00:00:12:34:40` on B.
+- The order is Ethernet header, IP header, UDP header, application payload, zero padding, sequence number. The FCS is omitted.
+- The IP and UDP lengths and the UDP checksum end with the application payload. Padding and the sequence number are an Ethernet trailer, so changing the sequence number changes nothing else.
+- The sequence number is the very last byte. Padding goes before it and is only as long as the 60-byte minimum (without FCS) needs: `max(0, 60 - (14 + IP total length) - 1)`.
 - Sequence numbers count 1 to 255, then wrap back to 1.
-- Frames on network A and B have identical bytes and are spaced one BAG apart. Each network gets its own packet object, so changing one copy never changes the other.
+- The A and B copies of a frame differ only in the source MAC and are spaced one BAG apart. Each network gets its own packet object, so changing one copy never changes the other.
+
+| App payload | UDP length | IP total length | Padding | Captured length |
+|---|---|---|---|---|
+| 0 | 8 | 28 | 17 | 60 |
+| 17 | 25 | 45 | 0 | 60 |
+| 64 | 72 | 92 | 0 | 107 |
+| 1471 | 1479 | 1499 | 0 | 1514 |
+
+This is layout version 2.0 (`LAYOUT_VERSION`). Layout 1.0 had padding and the sequence number inside UDP and the same source MAC on A and B; `parse_frame()` rejects it.
+
+### Where the layout comes from
+
+Secondary sources, not the ARINC 664 Part 7 text:
+
+- [UEI DNx-ARINC-664 manual](https://www.ueidaq.com/uploads/DNx-ARINC-664-Manual.pdf) (Nov 2023): Fig. 1-5 (field order, lengths, padding outside IP), p. 12 (padding), pp. 8 and 36 (source MAC, "20 is A, 40 is B").
+- [Molina et al. 2020](https://doi.org/10.5755/j01.eie.26.5.26008): interface ID `001` is network A and `010` is network B; the sequence number is just in front of the MAC CRC.
+
+ASSUMED (stated by neither source, or our own choice):
+
+- Padding bytes are zero and the padding length is exact. `parse_frame()` enforces both. With sequence number 0, padding placed after it cannot be told apart from a correct frame.
+- The UDP checksum is computed. Real AFDX typically sends 0, but the bus-fault anomaly needs it.
+
+Known limit: the IP TTL is 64 (scapy's default). UEI says it must be 1.
 
 ## What the tests check
 
 1. The schema file exists and is a valid JSON Schema.
 2. **Frames from the schema have a valid VL ID and sequence number.** We build frames, read the fields back from the raw bytes, and check them, including the 255 to 1 wrap.
 3. **Hand-computed golden frames.** Expected header bytes are written out by hand in the tests, so the builder isn't only being checked against itself.
-4. **Frame structure.** The IP and UDP length fields match the real frame length, `parse_frame()` rejects broken frames (wrong EtherType, IP options, not UDP, bad length fields, runt frames), and the A and B copies are separate objects.
+4. **Frame structure.** The IP and UDP length fields cover only the headers and the application payload, `parse_frame()` rejects broken frames (wrong EtherType, IP options, not UDP, bad length fields, old layout, wrong padding, runt frames), and the A and B copies are separate objects. `tests/test_afdx_layout.py` compares whole frames with an independent reference that uses only `struct` and an RFC 1071 checksum.
 5. **Bad values get rejected.** A BAG that isn't a power of 2 (and 16 other bad values) fails, every legal BAG passes, and each of the 39 cases gets the right verdict at the right field.
 
 The tests have also been checked by breaking the code on purpose (wrong byte order, wrong wrap, removed checks) and making sure the tests failed each time. 
 
 ## Other things to know and limitations
-The spec is paywalled, so the frame layout (MAC and IP encoding, where the sequence number sits, padding, the source MAC fields) comes from free tutorials. 
+The spec is paywalled, so the frame layout (MAC and IP encoding, where the sequence number sits, padding, the source MAC fields) comes from secondary sources.
 
-The independent check for that is a Wireshark/tshark cross-check of the frames, which is a separate item. Until it's done, treat "valid frame" as "valid according to our reading of the tutorials."
+The independent check for that is a Wireshark/tshark cross-check of the frames, which is a separate item. Until it's done, treat "valid frame" as "valid according to our reading of those sources."
 
 
 
@@ -164,7 +190,7 @@ Each entry in the `violations` list says which packet is bad, why, and when:
 - **Sequence-number gap and replay**: numbers jump forward or repeat
 - **Unknown virtual link**: a frame on a link that does not exist
 - **Lmax exceeded**: a frame bigger than the link allows
-- **Spoofed source**: a frame from the wrong sender address
+- **Spoofed source**: a frame from the wrong sender address (the checker expects the address for the network the frame was captured on)
 - **Bus fault**: a few flipped bits, so the checksum is wrong
 - **Injected payload**: contents changed, checksum fixed up to hide it
 
@@ -176,7 +202,9 @@ We also add traffic that looks wrong but is allowed, and none of it is labeled a
 
 ### Good to know
 
-- The packet layout comes from public AFDX tutorials, not the paywalled ARINC 664 spec. The source MAC address layout is the least certain part.
+- The packet layout comes from secondary sources, not the ARINC 664 Part 7 text (see "Where the layout comes from" above). The manifest records it as `layout_version`.
+- A corpus generated before layout 2.0 uses the same paths and scenario ids but different bytes. Regenerate it.
+- Corrupted and injected frames are altered only in the application payload, never in the trailer, so the UDP checksum covers every altered byte. Injection also recomputes that checksum.
 - The checker is our own code, so it is a cross-check but not independent proof. Wireshark or tshark would be an independent one.
 - Sequence-number gaps and replays are checked by whether the receiver rejects the frame, not by a separate detector.
 - Jitter and sequence-number reset (0) are not covered.

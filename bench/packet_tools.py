@@ -338,7 +338,7 @@ def toolset_metadata(enabled: bool, include_python: bool = False) -> dict[str, A
 
 DEMO_VL = {
     "vl_id": 100, "name": "vl_100", "bag_ms": 16, "lmax_bytes": 512, "skew_max_ms": 2,
-    "src_ip": "10.1.2.3", "src_mac_user_id": 0x1234, "interface_id": 1,
+    "src_ip": "10.1.2.3", "src_mac_user_id": 0x1234,
     "udp_src_port": 5000, "udp_dst_port": 5001, "app_payload_bytes": 64,
     "networks": ["A", "B"], "initial_sn": 1,
 }
@@ -354,7 +354,7 @@ def write_demo_capture(path: Path) -> list[dict[str, Any]]:
 
     from bench.afdx import afdx_synth as afdx
 
-    cfg = {"schema_version": "1.0",
+    cfg = {"schema_version": "2.0",
            "redundancy": {"integrity_check": True, "resync_rule": "drop_with_resync"},
            "virtual_links": [DEMO_VL]}
     packets, truth = [], []
