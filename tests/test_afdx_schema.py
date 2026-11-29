@@ -91,7 +91,13 @@ def test_sequence_numbers_increment_by_one_and_wrap_255_to_1(generated):
     assert per_stream[(256, "A")][:4] == [254, 255, 1, 2]   # the wrap, explicitly
 
 
-def test_networks_a_and_b_carry_identical_sn_and_bytes(generated):
+def assert_identical_except_source_mac(a: bytes, b: bytes) -> None:
+    assert a[:6] + a[12:] == b[:6] + b[12:]
+    assert a[6:11] == b[6:11]
+    assert (a[11], b[11]) == (0x20, 0x40)       # interface ID 1 (network A) and 2 (network B), << 5
+
+
+def test_networks_a_and_b_are_identical_except_the_source_mac(generated):
     cfg, records = generated
     seen = defaultdict(dict)
     for rec in records:
@@ -101,7 +107,7 @@ def test_networks_a_and_b_carry_identical_sn_and_bytes(generated):
         assert sorted(nets) == sorted(expected)
         if len(nets) == 2:
             assert nets["A"].sn == nets["B"].sn
-            assert bytes(nets["A"].packet) == bytes(nets["B"].packet)
+            assert_identical_except_source_mac(bytes(nets["A"].packet), bytes(nets["B"].packet))
 
 
 def test_frame_sizes_respect_ethernet_minimum_and_lmax(generated):
@@ -227,7 +233,7 @@ def test_ab_copies_are_independent_packet_objects():
     a = next(r for r in recs if r.vl_id == 100 and r.network == "A" and r.sn == 1)
     b = next(r for r in recs if r.vl_id == 100 and r.network == "B" and r.sn == 1)
     assert a.packet is not b.packet
-    assert bytes(a.packet) == bytes(b.packet)
+    assert_identical_except_source_mac(bytes(a.packet), bytes(b.packet))
     before = bytes(b.packet)
     a.packet["Raw"].load = b"\x00" * len(a.packet["Raw"].load)     # simulate an anomaly on A only
     assert bytes(b.packet) == before                                # B untouched
