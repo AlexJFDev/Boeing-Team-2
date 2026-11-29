@@ -1,0 +1,328 @@
+{
+  "about": [
+    "Hand-written receiver fixtures (R01-R20). No script writes this file and no expected value comes from running a receiver.",
+    "Each expectation follows from the per-frame 'why' and the premises below. Read by tests/test_afdx_receiver.py.",
+    "Sources are secondary; the ARINC 664 Part 7 text was not read. Rules marked ASSUMED are this project's stated model, so those fixtures test the model, not ARINC 664 Part 7."
+  ],
+  "outcomes": {
+    "deliver": "integrity accept, redundancy management delivers",
+    "discard": "integrity accept, redundancy management discards as redundant",
+    "drop": "integrity drop, so redundancy management does not see the frame"
+  },
+  "frame_fields": {
+    "t_us": "arrival time, whole microseconds from the start of the fixture; frames are listed in arrival order",
+    "logical": "which transmitted frame this is; the A and B copies of one transmission share it",
+    "sent_us": "emission time (conforming fixtures only); transit delay is t_us - sent_us",
+    "with": "expected outcome under drop_with_resync",
+    "without": "expected outcome under drop_without_resync"
+  },
+  "premises": {
+    "P1": "Integrity check per VL and network: the first frame is accepted (ASSUMED; Molina p. 14 rejected a nonzero first frame). A later frame is accepted only if its SN is the previous +1 or +2 (CONFIRMED, secondary: UEI p. 34). 'Previous' is the last accepted SN on that VL and network, except as P3 says.",
+    "P2": "Integrity runs before redundancy management, and a dropped frame goes no further (CONFIRMED, secondary: UEI p. 34).",
+    "P3": "After a drop, drop_with_resync sets 'previous' to the received SN; drop_without_resync leaves it unchanged (having both policies is ASSUMED; Molina p. 14 is one resynchronizing example).",
+    "P4": "An integrity-accepted frame is discarded if the same SN on the same VL was delivered no more than SkewMax earlier, on either network. Network-agnostic discard is CONFIRMED, secondary (arXiv p. 16, TUM p. 73); UEI p. 34 says 'Already Received On Other Bus'. Limiting it to a SkewMax window is ASSUMED: no source gives a retention time, '(continue)' after 'SkewMax exceeded' on UEI p. 34 is ambiguous, and one reading of it, like a literal reading of arXiv/TUM, would discard the late copy too.",
+    "P5": "The window runs from the latest delivery of that SN. Discards and drops never start, extend or enter it. Exactly SkewMax is inside (ASSUMED).",
+    "P6": "Times are whole microseconds and a fractional SkewMax is rounded down (ASSUMED).",
+    "P7": "SN 255 wraps to 1 (CONFIRMED, secondary: Molina p. 12, arXiv p. 15, UEI p. 36). Wrapping does not clear the memory (ASSUMED).",
+    "P8": "At most one delivery per logical frame is claimed only for conforming traffic whose repeats all arrive within SkewMax of the latest delivery (ASSUMED).",
+    "P9": "Conforming fixtures satisfy 255*BAG - J - D > SkewMax. J is the maximum emission delay after the start of a BAG slot, D the spread (largest minus smallest) of transit delay from actual emission to arrival over both networks. D starts at emission, so it does not count J twice. This is a premise about a conforming sender with consecutive SNs; anomaly traffic may break it.",
+    "P10": "SN 0 (reset) is out of model. No fixture uses it."
+  },
+  "cases": [
+    {
+      "id": "R01",
+      "title": "Late B copies after a newer delivery, inside SkewMax (the review example, extended)",
+      "criteria": [1, 8],
+      "source": "Review finding F2; P1, P4, P5",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 32}}, "jitter_us": 0, "delay_spread_us": 24000, "conforming": true},
+      "reasoning": "B lags A by 24 ms, which is more than one BAG but inside SkewMax 32 ms.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "sent_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 10 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 11, "t_us": 16000, "sent_us": 16000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on A; SN 11 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 24000, "sent_us": 0, "logical": "10", "with": "discard", "without": "discard", "why": "First frame on B is accepted; SN 10 was delivered at 0, 24000 us ago, inside 32000."},
+        {"net": "B", "vl": 1, "sn": 11, "t_us": 40000, "sent_us": 16000, "logical": "11", "with": "discard", "without": "discard", "why": "10+1 on B; SN 11 was delivered at 16000, 24000 us ago, inside 32000."}
+      ]
+    },
+    {
+      "id": "R02",
+      "title": "R01 with the networks swapped: B leads, A is late",
+      "criteria": [1, 8],
+      "source": "P1, P4, P5",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 32}}, "jitter_us": 0, "delay_spread_us": 24000, "conforming": true},
+      "reasoning": "The rule is symmetric in the networks.",
+      "frames": [
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 0, "sent_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on B is accepted; SN 10 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 11, "t_us": 16000, "sent_us": 16000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on B; SN 11 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 24000, "sent_us": 0, "logical": "10", "with": "discard", "without": "discard", "why": "First frame on A is accepted; SN 10 was delivered at 0, 24000 us ago, inside 32000."},
+        {"net": "A", "vl": 1, "sn": 11, "t_us": 40000, "sent_us": 16000, "logical": "11", "with": "discard", "without": "discard", "why": "10+1 on A; SN 11 was delivered at 16000, 24000 us ago, inside 32000."}
+      ]
+    },
+    {
+      "id": "R03",
+      "title": "Late B copies after three newer deliveries, SkewMax four times BAG",
+      "criteria": [1, 8],
+      "source": "P1, P4, P5",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 64}}, "jitter_us": 0, "delay_spread_us": 56000, "conforming": true},
+      "reasoning": "B lags A by 56 ms. Up to three newer SNs are delivered before each B copy arrives.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "sent_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 10 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 11, "t_us": 16000, "sent_us": 16000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on A; SN 11 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 12, "t_us": 32000, "sent_us": 32000, "logical": "12", "with": "deliver", "without": "deliver", "why": "11+1 on A; SN 12 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 13, "t_us": 48000, "sent_us": 48000, "logical": "13", "with": "deliver", "without": "deliver", "why": "12+1 on A; SN 13 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 56000, "sent_us": 0, "logical": "10", "with": "discard", "without": "discard", "why": "First frame on B is accepted; SN 10 was delivered at 0, 56000 us ago, inside 64000."},
+        {"net": "B", "vl": 1, "sn": 11, "t_us": 72000, "sent_us": 16000, "logical": "11", "with": "discard", "without": "discard", "why": "10+1 on B; SN 11 was delivered at 16000, 56000 us ago, inside 64000."}
+      ]
+    },
+    {
+      "id": "R04",
+      "title": "A copy arriving exactly SkewMax after delivery is inside the window",
+      "criteria": [1, 8],
+      "source": "P4, P5 (inclusive boundary ASSUMED)",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 32}}, "jitter_us": 0, "delay_spread_us": 32000, "conforming": true},
+      "reasoning": "32000 us is exactly SkewMax.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "sent_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 10 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 11, "t_us": 16000, "sent_us": 16000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on A; SN 11 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 32000, "sent_us": 0, "logical": "10", "with": "discard", "without": "discard", "why": "First frame on B is accepted; SN 10 was delivered at 0, 32000 us ago, exactly SkewMax, which is inside."}
+      ]
+    },
+    {
+      "id": "R05",
+      "title": "One microsecond past SkewMax is outside the window",
+      "criteria": [4],
+      "source": "P4, P5, P6 (expiry ASSUMED)",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 32}}, "jitter_us": 0, "delay_spread_us": 32001, "conforming": false},
+      "reasoning": "The copy breaks SkewMax by 1 us, so this is not conforming traffic and P8 does not apply.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 10 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 11, "t_us": 16000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on A; SN 11 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 32001, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on B is accepted; SN 10 was delivered at 0, 32001 us ago, outside 32000."}
+      ]
+    },
+    {
+      "id": "R06",
+      "title": "Late B copies beyond SkewMax, with no newer delivery in between, SkewMax below BAG",
+      "criteria": [4],
+      "source": "P4, P5 (expiry ASSUMED)",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 4}}, "jitter_us": 0, "delay_spread_us": 8000, "conforming": false},
+      "reasoning": "B lags by 8 ms against SkewMax 4 ms: the shape of the corpus skew_violation scenarios. Not conforming, so P8 does not apply.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 10 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 8000, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on B is accepted; SN 10 was delivered at 0, 8000 us ago, outside 4000."},
+        {"net": "A", "vl": 1, "sn": 11, "t_us": 16000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on A; SN 11 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 11, "t_us": 24000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on B; SN 11 was delivered at 16000, 8000 us ago, outside 4000."}
+      ]
+    },
+    {
+      "id": "R07",
+      "title": "Re-delivery after expiry starts a new window; a discard does not",
+      "criteria": [4, 6, 7],
+      "source": "P1, P3, P4, P5 (ASSUMED)",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 32}}, "jitter_us": 0, "delay_spread_us": 0, "conforming": false},
+      "reasoning": "Replayed frames. SN 9 is out of sequence on both networks, so it is dropped; with resync it makes the repeated SN 10 acceptable, without resync it does not.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 10 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 20000, "logical": "10", "with": "discard", "without": "discard", "why": "First frame on B is accepted; SN 10 was delivered at 0, 20000 us ago, inside 32000. This discard does not restart the window."},
+        {"net": "A", "vl": 1, "sn": 9, "t_us": 24000, "logical": "replay-9-A", "with": "drop", "without": "drop", "why": "A's previous is 10; 9 is neither 11 nor 12. With resync the previous becomes 9; without, it stays 10."},
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 40000, "logical": "replay-10-A", "with": "deliver", "without": "drop", "why": "With: 9+1 is accepted; SN 10 was last delivered at 0, 40000 us ago, outside 32000 (the discard at 20000 does not count), so it is delivered and the window restarts at 40000. Without: the previous is 10, and 10 is neither 11 nor 12."},
+        {"net": "B", "vl": 1, "sn": 9, "t_us": 44000, "logical": "replay-9-B", "with": "drop", "without": "drop", "why": "B's previous is 10; 9 is neither 11 nor 12. With resync the previous becomes 9; without, it stays 10."},
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 60000, "logical": "replay-10-B", "with": "discard", "without": "drop", "why": "With: 9+1 is accepted; SN 10 was last delivered at 40000, 20000 us ago, inside 32000. Without: the previous is 10, and 10 is neither 11 nor 12."}
+      ]
+    },
+    {
+      "id": "R08",
+      "title": "Network A loses a frame, the B copy is delivered",
+      "criteria": [2, 3, 8],
+      "source": "P1, P4",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 4}}, "jitter_us": 0, "delay_spread_us": 1000, "conforming": true},
+      "reasoning": "The sender conforms; the A copy of SN 11 is lost in the network.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "sent_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 10 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 1000, "sent_us": 0, "logical": "10", "with": "discard", "without": "discard", "why": "First frame on B is accepted; SN 10 was delivered at 0, 1000 us ago, inside 4000."},
+        {"net": "B", "vl": 1, "sn": 11, "t_us": 17000, "sent_us": 16000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on B; SN 11 was never delivered because the A copy was lost."},
+        {"net": "A", "vl": 1, "sn": 12, "t_us": 32000, "sent_us": 32000, "logical": "12", "with": "deliver", "without": "deliver", "why": "10+2 on A; SN 12 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 12, "t_us": 33000, "sent_us": 32000, "logical": "12", "with": "discard", "without": "discard", "why": "11+1 on B; SN 12 was delivered at 32000, 1000 us ago, inside 4000."}
+      ]
+    },
+    {
+      "id": "R09",
+      "title": "Network B loses a frame, the A copy is delivered",
+      "criteria": [2, 3, 8],
+      "source": "P1, P4",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 4}}, "jitter_us": 0, "delay_spread_us": 1000, "conforming": true},
+      "reasoning": "The sender conforms; the B copy of SN 11 is lost in the network.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "sent_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 10 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 1000, "sent_us": 0, "logical": "10", "with": "discard", "without": "discard", "why": "First frame on B is accepted; SN 10 was delivered at 0, 1000 us ago, inside 4000."},
+        {"net": "A", "vl": 1, "sn": 11, "t_us": 16000, "sent_us": 16000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on A; SN 11 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 12, "t_us": 32000, "sent_us": 32000, "logical": "12", "with": "deliver", "without": "deliver", "why": "11+1 on A; SN 12 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 12, "t_us": 33000, "sent_us": 32000, "logical": "12", "with": "discard", "without": "discard", "why": "10+2 on B; SN 12 was delivered at 32000, 1000 us ago, inside 4000."}
+      ]
+    },
+    {
+      "id": "R10",
+      "title": "An integrity-dropped copy does not count as delivered; the policies then differ on A only through integrity",
+      "criteria": [2, 3, 7, 8],
+      "source": "P1, P2, P3, P4, P5",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 4}}, "jitter_us": 0, "delay_spread_us": 1000, "conforming": true},
+      "reasoning": "The sender conforms; the A copies of SN 11, 12 and 13 are lost in the network.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "sent_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 10 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 1000, "sent_us": 0, "logical": "10", "with": "discard", "without": "discard", "why": "First frame on B is accepted; SN 10 was delivered at 0, 1000 us ago, inside 4000."},
+        {"net": "B", "vl": 1, "sn": 11, "t_us": 17000, "sent_us": 16000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on B; SN 11 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 12, "t_us": 33000, "sent_us": 32000, "logical": "12", "with": "deliver", "without": "deliver", "why": "11+1 on B; SN 12 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 13, "t_us": 49000, "sent_us": 48000, "logical": "13", "with": "deliver", "without": "deliver", "why": "12+1 on B; SN 13 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 14, "t_us": 64000, "sent_us": 64000, "logical": "14", "with": "drop", "without": "drop", "why": "A's previous is 10; 14 is neither 11 nor 12. With resync the previous becomes 14; without, it stays 10."},
+        {"net": "B", "vl": 1, "sn": 14, "t_us": 65000, "sent_us": 64000, "logical": "14", "with": "deliver", "without": "deliver", "why": "13+1 on B; the A copy was dropped, not delivered, so SN 14 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 15, "t_us": 80000, "sent_us": 80000, "logical": "15", "with": "deliver", "without": "drop", "why": "With: 14+1 is accepted and SN 15 was never delivered. Without: the previous is still 10, and 15 is neither 11 nor 12."},
+        {"net": "B", "vl": 1, "sn": 15, "t_us": 81000, "sent_us": 80000, "logical": "15", "with": "discard", "without": "deliver", "why": "14+1 on B. With: SN 15 was delivered at 80000, 1000 us ago, inside 4000. Without: the A copy was dropped, so SN 15 was never delivered."}
+      ]
+    },
+    {
+      "id": "R11",
+      "title": "A delivered frame replayed on the same network within the window is not delivered again",
+      "criteria": [6, 7],
+      "source": "P1, P3, P4 (same-network discard: arXiv p. 16, TUM p. 73; UEI p. 34 names only the other bus)",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 32}}, "jitter_us": 0, "delay_spread_us": 0, "conforming": false},
+      "reasoning": "Only A carries traffic. The replayed SN 10 is dropped; with resync it lets the replayed SN 11 through integrity.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 10 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 11, "t_us": 16000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on A; SN 11 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 12, "t_us": 32000, "logical": "12", "with": "deliver", "without": "deliver", "why": "11+1 on A; SN 12 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 33000, "logical": "replay-10", "with": "drop", "without": "drop", "why": "The previous is 12; 10 is neither 13 nor 14. With resync the previous becomes 10; without, it stays 12."},
+        {"net": "A", "vl": 1, "sn": 11, "t_us": 34000, "logical": "replay-11", "with": "discard", "without": "drop", "why": "With: 10+1 is accepted; SN 11 was delivered at 16000, 18000 us ago, inside 32000. Without: the previous is 12, and 11 is neither 13 nor 14."}
+      ]
+    },
+    {
+      "id": "R12",
+      "title": "The same replay after expiry: redundancy management does not discard it, integrity still applies",
+      "criteria": [4, 7],
+      "source": "P1, P3, P4, P5 (expiry ASSUMED)",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 4}}, "jitter_us": 0, "delay_spread_us": 0, "conforming": false},
+      "reasoning": "R11's arrivals with SkewMax 4 ms.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 10 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 11, "t_us": 16000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on A; SN 11 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 12, "t_us": 32000, "logical": "12", "with": "deliver", "without": "deliver", "why": "11+1 on A; SN 12 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 33000, "logical": "replay-10", "with": "drop", "without": "drop", "why": "The previous is 12; 10 is neither 13 nor 14. With resync the previous becomes 10; without, it stays 12."},
+        {"net": "A", "vl": 1, "sn": 11, "t_us": 34000, "logical": "replay-11", "with": "deliver", "without": "drop", "why": "With: 10+1 is accepted; SN 11 was delivered at 16000, 18000 us ago, outside 4000. Without: the previous is 12, and 11 is neither 13 nor 14."}
+      ]
+    },
+    {
+      "id": "R13",
+      "title": "Late copies across the 255 to 1 wrap",
+      "criteria": [1, 5, 8],
+      "source": "P1, P4, P7",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 32}}, "jitter_us": 0, "delay_spread_us": 24000, "conforming": true},
+      "reasoning": "B lags by 24 ms; B's 255 arrives after A's 1 was delivered.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 254, "t_us": 0, "sent_us": 0, "logical": "254", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 254 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 255, "t_us": 16000, "sent_us": 16000, "logical": "255", "with": "deliver", "without": "deliver", "why": "254+1 on A; SN 255 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 254, "t_us": 24000, "sent_us": 0, "logical": "254", "with": "discard", "without": "discard", "why": "First frame on B is accepted; SN 254 was delivered at 0, 24000 us ago, inside 32000."},
+        {"net": "A", "vl": 1, "sn": 1, "t_us": 32000, "sent_us": 32000, "logical": "1", "with": "deliver", "without": "deliver", "why": "255+1 wraps to 1 on A; SN 1 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 255, "t_us": 40000, "sent_us": 16000, "logical": "255", "with": "discard", "without": "discard", "why": "254+1 on B; SN 255 was delivered at 16000, 24000 us ago, inside 32000. The wrap on A does not clear it."},
+        {"net": "B", "vl": 1, "sn": 1, "t_us": 56000, "sent_us": 32000, "logical": "1", "with": "discard", "without": "discard", "why": "255+1 wraps to 1 on B; SN 1 was delivered at 32000, 24000 us ago, inside 32000."}
+      ]
+    },
+    {
+      "id": "R14",
+      "title": "A conforming sender reuses SN 1 after a full cycle, SkewMax at the 253 x BAG limit",
+      "criteria": [1, 5, 8],
+      "source": "P1, P4, P5, P7, P9 (expiry ASSUMED); SkewMax limit UEI p. 8",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 4048}}, "jitter_us": 0, "delay_spread_us": 24000, "conforming": true},
+      "reasoning": "255 slots of 16 ms put the reused SN 1 at 4080 ms, 4080 ms after its first delivery at 0 and outside the 4048 ms window. 255*16 - 0 - 24 = 4056 ms > 4048 ms, so P9 holds. Each B copy lags by 24 ms.",
+      "runs": [
+        {"net": "A", "vl": 1, "first_sn": 1, "last_sn": 255, "first_t_us": 0, "first_sent_us": 0, "step_us": 16000, "logical_prefix": "cycle1-", "with": "deliver", "without": "deliver", "why": "The first frame on A is accepted, each later one is the previous +1, and none of SN 1-255 was delivered before."},
+        {"net": "B", "vl": 1, "first_sn": 1, "last_sn": 255, "first_t_us": 24000, "first_sent_us": 0, "step_us": 16000, "logical_prefix": "cycle1-", "with": "discard", "without": "discard", "why": "The first frame on B is accepted, each later one is the previous +1, and the A copy of each was delivered 24000 us earlier, inside 4048000."},
+        {"net": "A", "vl": 1, "first_sn": 1, "last_sn": 1, "first_t_us": 4080000, "first_sent_us": 4080000, "step_us": 16000, "logical_prefix": "cycle2-", "with": "deliver", "without": "deliver", "why": "255+1 wraps to 1 on A; SN 1 was last delivered at 0, 4080000 us ago, outside 4048000."},
+        {"net": "B", "vl": 1, "first_sn": 1, "last_sn": 1, "first_t_us": 4104000, "first_sent_us": 4080000, "step_us": 16000, "logical_prefix": "cycle2-", "with": "discard", "without": "discard", "why": "255+1 wraps to 1 on B; SN 1 was delivered at 4080000, 24000 us ago, inside 4048000."}
+      ]
+    },
+    {
+      "id": "R15",
+      "title": "Ordinary A/B pairs, SkewMax below BAG",
+      "criteria": [1, 8],
+      "source": "P1, P4",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 4}}, "jitter_us": 0, "delay_spread_us": 3000, "conforming": true},
+      "reasoning": "Each B copy lags by 3 ms, inside SkewMax 4 ms and before the next A frame.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "sent_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 10 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 3000, "sent_us": 0, "logical": "10", "with": "discard", "without": "discard", "why": "First frame on B is accepted; SN 10 was delivered at 0, 3000 us ago, inside 4000."},
+        {"net": "A", "vl": 1, "sn": 11, "t_us": 16000, "sent_us": 16000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on A; SN 11 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 11, "t_us": 19000, "sent_us": 16000, "logical": "11", "with": "discard", "without": "discard", "why": "10+1 on B; SN 11 was delivered at 16000, 3000 us ago, inside 4000."}
+      ]
+    },
+    {
+      "id": "R16",
+      "title": "Two virtual links with the same SN keep separate memories and windows",
+      "criteria": [1, 2, 4],
+      "source": "P1, P4, P5 (expiry ASSUMED)",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 32}, "2": {"bag_ms": 16, "skew_max_ms": 4}}, "jitter_us": 0, "delay_spread_us": 24000, "conforming": false},
+      "reasoning": "VL 2's B copy lags by 8 ms against its SkewMax of 4 ms, so VL 2 is not conforming. VL 1's B copy lags by 24 ms against 32 ms.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "logical": "1:10", "with": "deliver", "without": "deliver", "why": "First frame on VL 1 A is accepted; SN 10 was never delivered on VL 1."},
+        {"net": "A", "vl": 2, "sn": 10, "t_us": 1000, "logical": "2:10", "with": "deliver", "without": "deliver", "why": "First frame on VL 2 A is accepted; SN 10 was never delivered on VL 2 (VL 1's delivery does not count)."},
+        {"net": "B", "vl": 2, "sn": 10, "t_us": 9000, "logical": "2:10", "with": "deliver", "without": "deliver", "why": "First frame on VL 2 B is accepted; SN 10 was delivered on VL 2 at 1000, 8000 us ago, outside VL 2's 4000."},
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 24000, "logical": "1:10", "with": "discard", "without": "discard", "why": "First frame on VL 1 B is accepted; SN 10 was delivered on VL 1 at 0, 24000 us ago, inside VL 1's 32000."}
+      ]
+    },
+    {
+      "id": "R17",
+      "title": "Same window under both policies; only integrity differs after a sequence gap",
+      "criteria": [1, 7],
+      "source": "P1, P2, P3, P4",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 32}}, "jitter_us": 0, "delay_spread_us": 24000, "conforming": false},
+      "reasoning": "A jumps from 11 to 15, so this is not a conforming sender. The late B copies are treated the same under both policies.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 10 was never delivered."},
+        {"net": "A", "vl": 1, "sn": 11, "t_us": 16000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on A; SN 11 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 24000, "logical": "10", "with": "discard", "without": "discard", "why": "First frame on B is accepted; SN 10 was delivered at 0, 24000 us ago, inside 32000."},
+        {"net": "A", "vl": 1, "sn": 15, "t_us": 32000, "logical": "15", "with": "drop", "without": "drop", "why": "The previous is 11; 15 is neither 12 nor 13. With resync the previous becomes 15; without, it stays 11."},
+        {"net": "B", "vl": 1, "sn": 11, "t_us": 40000, "logical": "11", "with": "discard", "without": "discard", "why": "10+1 on B; SN 11 was delivered at 16000, 24000 us ago, inside 32000, under both policies."},
+        {"net": "A", "vl": 1, "sn": 16, "t_us": 48000, "logical": "16", "with": "deliver", "without": "drop", "why": "With: 15+1 is accepted and SN 16 was never delivered. Without: the previous is 11, and 16 is neither 12 nor 13."}
+      ]
+    },
+    {
+      "id": "R18",
+      "title": "A fractional SkewMax is rounded down to whole microseconds",
+      "criteria": [4],
+      "source": "P5, P6 (ASSUMED)",
+      "premises": {"vls": {"1": {"bag_ms": 2, "skew_max_ms": 0.5005}}, "jitter_us": 0, "delay_spread_us": 501, "conforming": false},
+      "reasoning": "0.5005 ms is 500.5 us, rounded down to 500. A 501 us lag also exceeds the unrounded 500.5, so rounding up to 501 would be wrong.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 10 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 500, "logical": "10", "with": "discard", "without": "discard", "why": "First frame on B is accepted; SN 10 was delivered at 0, 500 us ago, inside 500 (inclusive)."},
+        {"net": "A", "vl": 1, "sn": 11, "t_us": 2000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on A; SN 11 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 11, "t_us": 2501, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on B; SN 11 was delivered at 2000, 501 us ago, outside 500."}
+      ]
+    },
+    {
+      "id": "R19",
+      "title": "SkewMax converts to microseconds exactly, without a binary float error",
+      "criteria": [4],
+      "source": "P5, P6 (ASSUMED)",
+      "premises": {"vls": {"1": {"bag_ms": 2, "skew_max_ms": 1.001}}, "jitter_us": 0, "delay_spread_us": 1002, "conforming": false},
+      "reasoning": "1.001 ms is exactly 1001 us. In binary floating point 1.001 * 1000 falls just below 1001, so a float floor would give 1000.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 10 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 1001, "logical": "10", "with": "discard", "without": "discard", "why": "First frame on B is accepted; SN 10 was delivered at 0, 1001 us ago, inside 1001 (inclusive)."},
+        {"net": "A", "vl": 1, "sn": 11, "t_us": 2000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on A; SN 11 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 11, "t_us": 3002, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on B; SN 11 was delivered at 2000, 1002 us ago, outside 1001."}
+      ]
+    },
+    {
+      "id": "R20",
+      "title": "SkewMax 0: only a copy in the same microsecond is redundant",
+      "criteria": [4],
+      "source": "P5, P6 (ASSUMED)",
+      "premises": {"vls": {"1": {"bag_ms": 16, "skew_max_ms": 0}}, "jitter_us": 0, "delay_spread_us": 1, "conforming": false},
+      "reasoning": "The schema allows SkewMax 0. Frames with the same arrival time are listed A first.",
+      "frames": [
+        {"net": "A", "vl": 1, "sn": 10, "t_us": 0, "logical": "10", "with": "deliver", "without": "deliver", "why": "First frame on A is accepted; SN 10 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 10, "t_us": 0, "logical": "10", "with": "discard", "without": "discard", "why": "First frame on B is accepted; SN 10 was delivered at 0, 0 us ago, inside 0 (inclusive)."},
+        {"net": "A", "vl": 1, "sn": 11, "t_us": 16000, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on A; SN 11 was never delivered."},
+        {"net": "B", "vl": 1, "sn": 11, "t_us": 16001, "logical": "11", "with": "deliver", "without": "deliver", "why": "10+1 on B; SN 11 was delivered at 16000, 1 us ago, outside 0."}
+      ]
+    }
+  ]
+}

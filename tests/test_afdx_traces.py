@@ -238,6 +238,11 @@ def test_manifest_records_generator_settings():
     assert MANIFEST["summary"]["scenarios"] == singles + g["n_mixed"] + g["n_mixed_benign"]
 
 
+def test_manifest_records_the_receiver_model_version():
+    # literal on purpose: 1.0 (last delivered SN only) was never recorded in a manifest
+    assert MANIFEST["generator"].get("receiver_model_version") == "2.0"
+
+
 def test_mixed_traces_use_four_distinct_event_kinds():
     seen = 0
     for s in MANIFEST["scenarios"]:
