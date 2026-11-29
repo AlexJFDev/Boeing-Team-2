@@ -15,8 +15,10 @@ TTL 64 / identification 1 (the builder's values) are kept.
 """
 from __future__ import annotations
 
+import random
 import struct
 from pathlib import Path
+from typing import cast
 
 import pytest
 from scapy.layers.l2 import Ether
@@ -24,6 +26,7 @@ from scapy.utils import wrpcap
 
 from bench.afdx import afdx_oracle as oracle
 from bench.afdx import afdx_synth as afdx
+from bench.afdx import generate_afdx_traces as gen
 
 USER_ID = 0x1234
 # Literals on purpose, not derived from afdx_synth: interface ID 1 (A) or 2 (B), shifted left 5.
@@ -266,3 +269,40 @@ def test_ab_comparison_ignores_the_source_mac_and_nothing_else(tmp_path):
     found = analyze(tmp_path, a, b)
     mismatched = {offsets[int(a_id[1:])] for a_id, _ in found["ab_mismatch_pairs"]}
     assert mismatched == set(offsets) - set(SRC_MAC_BYTES)
+
+
+# fault injection (4.2 generator): every possible flip, no corpus
+class FixedRng:
+    """Stands in for random.Random in render(): one flip, at a chosen position and bit."""
+
+    def __init__(self, index: int, bit: int):
+        self.index, self.bit, self.population = index, bit, range(0)
+
+    def randint(self, low: int, high: int) -> int:
+        return low
+
+    def randrange(self, stop: int) -> int:
+        return self.bit
+
+    def sample(self, population: range, k: int) -> list[int]:
+        # render() draws again only if the flip left the UDP checksum valid
+        assert not self.population, f"a flip at position {self.index} is not covered by the UDP checksum"
+        self.population = population
+        return [population[self.index]]
+
+
+@pytest.mark.parametrize("n_app", [1, 16, 64], ids=["1B_padded", "16B_padded", "64B"])
+def test_every_possible_fault_flip_lands_in_the_checksummed_app_payload(n_app):
+    vl = make_vl(n_app)
+    frame = {**gen.new_frame("A", 0.0, vl, 7), "mod": "fault"}
+    clean = reference_frame(n_app, 7, MAC["A"])
+    probe = FixedRng(0, 0)
+    gen.render(frame, cast(random.Random, probe))
+    flipped = set()
+    for index in range(len(probe.population)):
+        for bit in range(8):
+            raw = gen.render(frame, cast(random.Random, FixedRng(index, bit)))
+            assert not oracle.udp_checksum_ok(raw)
+            flipped |= {(i, x ^ y) for i, (x, y) in enumerate(zip(raw, clean, strict=True)) if x != y}
+    # exactly the app payload: not the headers, the padding or the SN, and no app byte left out
+    assert flipped == {(42 + i, 1 << bit) for i in range(n_app) for bit in range(8)}
