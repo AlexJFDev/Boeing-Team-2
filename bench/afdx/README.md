@@ -34,7 +34,7 @@ pip install -r requirements.txt
 python -m pytest tests/test_afdx_schema.py -v
 ```
 
-You should see 84 tests pass. `tests/test_afdx_layout.py` (56 tests) checks the frame layout and source addresses, and needs no generated corpus. Use `python -m pytest`, not plain `pytest`, so `bench` can be imported.
+You should see 84 tests pass. `tests/test_afdx_layout.py` (59 tests) checks the frame layout and source addresses, and needs no generated corpus. Use `python -m pytest`, not plain `pytest`, so `bench` can be imported.
 
 To change or add cases, edit `generate_schema_cases.py` and rerun it:
 
