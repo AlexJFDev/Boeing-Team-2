@@ -210,7 +210,7 @@ def test_demo_capture_is_synthetic_and_deterministic(tmp_path: Path) -> None:
 # Docker: a scripted model calls the tools inside the sandbox
 # ---------------------------------------------------------------------------
 
-FIELDS = ["frame.number", "frame.time_relative", "eth.dst", "ip.dst", "udp.dstport", "data.data"]
+FIELDS = ["frame.number", "frame.time_relative", "eth.dst", "ip.dst", "udp.dstport", "data.data", "eth.trailer"]
 
 # (label, tool, arguments), in the order the mock model calls them.
 CALLS: list[tuple[str, str, dict[str, Any]]] = [
@@ -280,7 +280,7 @@ def write_fixtures(directory: Path) -> tuple[dict[str, str], list[dict[str, Any]
     (directory / "cut.pcap").write_bytes(capture.read_bytes()[:-20])
 
     # Enough packets that the verbose dissection exceeds the output limit.
-    cfg = {"schema_version": "1.0",
+    cfg = {"schema_version": "2.0",
            "redundancy": {"integrity_check": True, "resync_rule": "drop_with_resync"},
            "virtual_links": [pt.DEMO_VL]}
     wrpcap(str(directory / "big.pcap"), [r.packet for r in afdx.generate_frames(cfg, 100)])
@@ -347,7 +347,7 @@ def test_tshark_fields_match_the_frame_builder(run: Any) -> None:
         assert row["eth.dst"] == frame["dst_mac"] == "03:00:00:00:00:64"   # VL ID 100 in the MAC
         assert row["ip.dst"] == frame["dst_ip"]
         assert int(row["udp.dstport"]) == frame["udp_dport"]
-        assert int(row["data.data"][-2:], 16) == frame["sn"]           # SN is the last byte
+        assert int(row["eth.trailer"], 16) == frame["sn"]              # SN follows the IP datagram
     offsets = [round(float(r["frame.time_relative"]), 6) for r in got]
     assert offsets == [0.0, 0.00001, 0.016, 0.01601, 0.032, 0.03201]
 
