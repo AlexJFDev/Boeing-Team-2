@@ -1,0 +1,11 @@
+{
+ "registry_version": "1",
+ "corpus": "afdx-traces",
+ "versions": {
+  "0.1.0": {
+   "status": "draft",
+   "manifest_sha256": "009913a4046f1ecf13f149e4aca1e6a239a92b13efb074cac1cca9978cd7e9ba",
+   "file_count": 528
+  }
+ }
+}

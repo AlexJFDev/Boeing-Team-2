@@ -141,17 +141,17 @@ python -m bench.afdx.generate_afdx_traces
 pytest tests/test_afdx_traces.py
 ```
 
-The first command creates the traces in `data/afdx/` (not committed to git; just run it again to rebuild). It gives the same output every time, because each scenario is seeded and the seed is recorded. The current corpus is 176 scenarios and about 37,000 frames.
+The first command creates the traces in `data/afdx/v<version>/` (not committed to git). It gives the same output every time, because each scenario is seeded and the seed is recorded, and it refuses output that does not match the committed registry. It never replaces an existing directory. The current corpus is version 0.1.0 (draft): 176 scenarios and about 37,000 frames.
 
 The second command checks that the labels are correct.
 
 ### What you get
 
 ```
-data/afdx/
+data/afdx/v0.1.0/
   pcap/      the traffic: two files per scenario, one per network (A and B)
   truth/     the answers: one label file (JSON) per scenario
-  manifest.json   a summary and an index of every scenario
+  manifest.json   version, identities, a summary, an index of every scenario, and a hash of every file
 ```
 
 There are 176 scenarios. Scenario names tell you what is inside:
@@ -182,7 +182,7 @@ Each entry in the `violations` list says which packet is bad, why, and when:
 - `t_s` is seconds from the start of the trace and `t_us` is the same instant as integer microseconds. The pcap clock is `t0_epoch_s + t_s`; `t0_epoch_s` is recorded in the `generator` block of `manifest.json`.
 - A scenario with no anomalies has an empty `violations` list and an empty `anomalies_requested`.
 
-`manifest.json` lists every scenario with its seed, counts and violation counts, and records the generator settings.
+`manifest.json` lists every scenario with its seed, counts and violation counts, and records the generator settings. It also records the corpus version, the generator and receiver identities, and the SHA-256 and size of every PCAP and truth file (see "Corpus identity" below).
 
 ### Problems injected
 
@@ -244,7 +244,7 @@ Limits:
 - The skew detector has a 2 us tolerance and the receiver has none, so a copy 1 to 2 us past SkewMax is outside the window but not labeled `skew_violation`.
 - The corpus does not exercise SkewMax above BAG (it uses 25% of BAG), a copy at the SkewMax boundary, or SN reuse by a conforming sender. The fixtures do.
 - `single_frame_loss` skips an SN without leaving an empty send slot, so that SN cycle is 254 slots instead of 255.
-- On Windows the `pcap` paths in the truth files use backslashes, so truth files are not byte-identical across operating systems.
+- Corpora generated before version 0.1.0 have backslashes in the truth files' `pcap` paths and CRLF line endings when made on Windows. Since 0.1.0 the generator writes `/` and LF everywhere.
 
 **The fixtures** in `cases/receiver_cases.json` check the model without the corpus. Their expected decisions were written by hand, each with its premises and reasoning, and never come from `oracle.decisions()` (the ones in the truth files do). Where a rule is ASSUMED, they test our stated model, not ARINC 664 Part 7.
 
@@ -259,12 +259,100 @@ python -m pytest tests/test_afdx_receiver.py
 ### Good to know
 
 - The packet layout comes from secondary sources, not the ARINC 664 Part 7 text (see "Where the layout comes from" above). The manifest records it as `layout_version`.
-- A corpus generated before layout 2.0 uses the same paths and scenario ids but different bytes. Regenerate it.
+- A corpus generated before version 0.1.0 is a flat `data/afdx/` with no version. Nothing reads it any more and it fails verification.
 - Corrupted and injected frames are altered only in the application payload, never in the trailer, so the UDP checksum covers every altered byte. Injection also recomputes that checksum.
 - The checker is our own code, so it is a cross-check but not independent proof. Wireshark or tshark would be an independent one.
 - Sequence-number gaps and replays are checked by whether the receiver rejects the frame, not by a separate detector.
 - The receiver decisions in the truth files come from our own receiver model. The independent check is the fixtures.
 - Jitter and sequence-number reset (0) are not covered.
+
+
+&nbsp;
+---
+&nbsp;
+---
+&nbsp;
+---
+&nbsp;
+
+
+
+## Corpus identity (review finding F7)
+
+`corpus_identity.py` answers one question: are these exactly the files that were registered under this version? Seeds alone do not identify files, because a code change can produce different bytes from the same seeds.
+
+### Commands
+
+```
+python -m bench.afdx.corpus_identity verify                  # data/afdx/v<current version>
+python -m bench.afdx.corpus_identity verify <dir>/v0.1.0
+python -m bench.afdx.corpus_identity check-registry --base-ref origin/development
+python -m bench.afdx.corpus_identity register <dir1>/v0.1.0 --repeat <dir2>/v0.1.0
+```
+
+Exit codes: 0 ok, 1 a check failed, 2 wrong command line or (for `check-registry`) the base could not be read.
+
+### What pins what
+
+- `manifest.json` lists the SHA-256 and size of every PCAP and truth file (raw bytes).
+- `data/afdx_reference/registry.json` is committed, outside the corpus, and pins each version's manifest SHA-256 (raw bytes), file count and status. So it pins every file.
+- The default version is `CORPUS_VERSION` in `corpus_identity.py`. The generator, the scorer and the trace tests all use it.
+
+Verification fails, naming each file or field and the reason, when the registry or manifest is missing, malformed or has a duplicate key; the version is unknown, or the directory, manifest and registry disagree; a file is missing, extra, stale, renamed, swapped or changed (line endings included); a path or scenario ID is unsafe (checked before any listed file is opened); anything is a link; an identity field is missing; or a truth file disagrees with its name. It never writes, repairs or continues.
+
+### Versions
+
+| Change | Corpus version |
+|---|---|
+| Any PCAP, truth or manifest byte: layout, schema, receiver model, preamble, scapy, settings, generator label | new version |
+| Scorer version, comments, refactoring with identical output | unchanged |
+
+To release a changed corpus: bump `CORPUS_VERSION`, generate twice into two directories outside `data/afdx`, compare with the old corpus, `register`, and commit the registry. `register` needs two distinct, non-nested, byte-identical directories whose identities match the code. It cannot prove they came from independent runs.
+
+`GENERATOR_VERSION` is a label set by hand. If it is not bumped and the output changed, the bytes no longer match the registry, so checks fail anyway; after a new corpus version the stale label would go unnoticed. If the output did not change, nothing fails and the label is stale. The manifest also records the scapy version and the receiver reference and model version. The Python version is left out, so that different Python versions can produce the same bytes.
+
+`register --init` creates the first registry and refuses if any file is already there, valid or not. Without it, a missing registry is an error. Someone could still delete the registry and use `--init` again: only the base check (and only when the base branch has a registry) or review catches that.
+
+### Draft and frozen
+
+- A registered version's hash and file count never change and entries are never removed, whether draft or frozen.
+- Every version starts as `draft`. It becomes `frozen` by a hand edit of that one word in a pull request, with explicit approval. There is no freeze command, and it never goes back.
+- Frozen means allowed for reported results. That meaning is policy: code cannot prove approval or that results used only frozen data.
+- Nothing is frozen yet. Blockers: where frozen files are kept (`data/afdx` is git-ignored), the open receiver questions (expiry, SN 0), the preamble gap, `single_frame_loss`, and the Linux result.
+
+### Who verifies, and when
+
+| Consumer | When |
+|---|---|
+| `load_corpus` and the 4.3 demo | before any scenario is returned |
+| `tests/test_afdx_traces.py` | at import. Directory missing: skipped. Present but failing: every test fails |
+| The generator, at the default root | all staged content, before the final rename |
+| CI (`tests.yml`) | after generating; a missing corpus fails |
+| `tests/test_afdx_corpus_identity.py` | generates to a temporary directory and checks it against the registry |
+
+CI also compares the registry with the base branch's: entries may be added as drafts or go from draft to frozen, nothing else. If the base has no registry, confirmed by reading its commit, that is reported as a first registration. None of these checks blocks a merge today, and they do not run on a pull request into a branch other than `development` or `production`.
+
+### The old flat files
+
+`data/afdx/manifest.json`, `pcap/` and `truth/` from before version 0.1.0 can stay beside `v0.1.0/`. The generator does not touch them, no consumer reads them, and they fail verification. Branches from before this change still need them.
+
+### What hashes do and do not protect against
+
+They detect changed, missing, extra or swapped files and an edited manifest. They do not show that the content is correct, who made or approved it, or that two people did not edit it on purpose:
+
+- Whoever changes a corpus and its registry entry in one pull request passes local verification. The base check fails for a version the base already has; a pull request can also edit the checker, the workflow or the registry path, and then only review helps.
+- The first pull request has no base registry to compare with.
+- Files can change after verification. `load_corpus` uses the same bytes it hashed for the manifest and truth; the trace tests read PCAPs again later.
+- Monkeypatching `REGISTRY_PATH`, as the tests do, is the only override.
+- `sample_fields` called directly, the Inspect scorer (which sees only sample metadata) and future tasks do not verify anything themselves.
+
+### Partly met
+
+- An evaluation identifies its corpus: the 4.3 demo and score metadata report the version and manifest SHA-256. No AFDX task or EvalLog records them yet. The task metadata key `afdx_corpus` is reserved for that.
+- A missing or unknown version stops the AFDX consumers above. `bench run` checks only that `metadata.corpus_version` is present, not what it says.
+- Changed content under a registered version fails locally and in CI unless the registry is edited too (see above).
+- A frozen version stays verifiable only as long as its files are kept; storage is not decided.
+- The same bytes on every OS: the code writes one form, but only Windows with Python 3.11 has been compared. Linux with Python 3.14 is untested until a completed CI run verifies its output against the registered hash. A mismatch must fail; it is never normalized away.
 
 
 &nbsp;
@@ -310,8 +398,8 @@ Key order and spacing do not matter. The first JSON object with a `findings` key
 
 Each sample's score holds TP, FP and FN at two levels: **event** (the headline: an event is found if any of its frames is hit) and **frame** (each logical frame). The Inspect metrics `event_precision`, `event_recall`, `frame_precision` and `frame_recall` add the counts up across samples before dividing, so false alarms on clean and benign traces count. A zero denominator gives NaN in Inspect and "n/a" in the demo. `unparseable_count` counts unparseable answers. Precision and recall are never combined into one number or with other scores.
 
-The score metadata records the scorer version, tolerance, matching rule, unmatched findings and events, malformed findings, parse status, out-of-scope and network-mismatch counts, and the corpus manifest hash. `answer` keeps the raw model output so it can be rescored.
+The score metadata records the scorer version, tolerance, matching rule, unmatched findings and events, malformed findings, parse status, out-of-scope and network-mismatch counts, and the corpus version and manifest hash. The corpus is verified before it is loaded (scorer 1.1.0; scoring is the same as 1.0.0). `answer` keeps the raw model output so it can be rescored.
 
 ### For task authors
 
-`sample_fields(scenario, truth, manifest_hash)` returns `family`, `target` and `metadata` for a `bench.loader` task record. Add `id`, `preamble`, `source` and `input`, and state the resync rule as a premise.
+`sample_fields(scenario, truth, manifest_hash, corpus_schema_version, corpus_version)` returns `family`, `target` and `metadata` for a `bench.loader` task record. Add `id`, `preamble`, `source` and `input`, and state the resync rule as a premise.

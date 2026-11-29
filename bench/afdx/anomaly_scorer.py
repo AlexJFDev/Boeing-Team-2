@@ -7,7 +7,7 @@ look-alikes are never ground truth. Precision and recall are never combined.
 Answer format, matching rule and demo: see the Scoring section of
 bench/afdx/README.md.
 
-Bump ANOMALY_SCORER_VERSION when scoring behavior changes.
+Bump ANOMALY_SCORER_VERSION when scoring behavior or what is verified or reported changes.
 """
 
 from __future__ import annotations
@@ -33,12 +33,12 @@ from inspect_ai.scorer import (
 )
 from inspect_ai.solver import TaskState
 
+from bench.afdx import corpus_identity
 from bench.provenance import STORE_KEY, sha256_file
 
-ANOMALY_SCORER_VERSION = "1.0.0"
+ANOMALY_SCORER_VERSION = "1.1.0"  # 1.1.0: verifies the corpus and reports its version; scoring unchanged
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_MANIFEST = REPO_ROOT / "data" / "afdx" / "manifest.json"
+DEFAULT_MANIFEST = corpus_identity.corpus_dir() / corpus_identity.MANIFEST_NAME
 
 IN_SCOPE_KINDS = ("bag_violation", "skew_violation")
 DEFAULT_TOLERANCE_US = 1000
@@ -117,6 +117,7 @@ def sample_fields(
     truth: Mapping[str, Any],
     manifest_hash: str,
     corpus_schema_version: str | None = None,
+    corpus_version: str | None = None,
 ) -> dict[str, Any]:
     """Loader-record fields for one AFDX scenario (hook for the C-task authors).
 
@@ -136,6 +137,7 @@ def sample_fields(
             "events": events,
             "corpus_manifest_sha256": manifest_hash,
             "corpus_schema_version": corpus_schema_version,
+            "afdx_corpus_version": corpus_version,
             "anomaly_scorer_version": ANOMALY_SCORER_VERSION,
         },
     }
@@ -148,17 +150,28 @@ class Scenario:
     fields: dict[str, Any]
 
 
-def load_corpus(manifest_path: Path | str = DEFAULT_MANIFEST) -> tuple[list[Scenario], str]:
-    """Every scenario listed in the manifest, with its truth and sample fields."""
+def _load(manifest_path: Path | str) -> tuple[list[Scenario], corpus_identity.VerifiedCorpus]:
     manifest_path = Path(manifest_path)
-    manifest = json.loads(manifest_path.read_text())
-    digest = manifest_sha256(manifest_path)
-    version = manifest.get("generator", {}).get("schema_version")
+    if manifest_path.name != corpus_identity.MANIFEST_NAME:
+        raise corpus_identity.CorpusIdentityError(f"{manifest_path.name} is not {corpus_identity.MANIFEST_NAME}")
+    corpus = corpus_identity.verify_corpus(manifest_path.parent)
+    schema_version = corpus.manifest["generator"].get("schema_version")
     scenarios = []
-    for row in manifest["scenarios"]:
-        truth = json.loads((manifest_path.parent / "truth" / f"{row['id']}.json").read_text())
-        scenarios.append(Scenario(row, truth, sample_fields(row, truth, digest, version)))
-    return scenarios, digest
+    for row in corpus.manifest["scenarios"]:
+        truth = corpus.truth[row["id"]]
+        scenarios.append(Scenario(row, truth, sample_fields(
+            row, truth, corpus.manifest_sha256, schema_version, corpus.version)))
+    return scenarios, corpus
+
+
+def load_corpus(manifest_path: Path | str = DEFAULT_MANIFEST) -> tuple[list[Scenario], str]:
+    """Every scenario listed in the manifest, with its truth and sample fields.
+
+    The whole corpus, PCAPs included, is verified against the committed registry first; a
+    failure raises CorpusIdentityError and nothing is returned.
+    """
+    scenarios, corpus = _load(manifest_path)
+    return scenarios, corpus.manifest_sha256
 
 
 # --- Parsing the model answer ------------------------------------------------
@@ -461,6 +474,7 @@ def afdx_anomaly_scorer(tolerance_us: int = DEFAULT_TOLERANCE_US) -> Scorer:
                 "scenario_id": meta.get("scenario_id"),
                 "group": meta.get("group"),
                 "corpus_manifest_sha256": meta.get("corpus_manifest_sha256"),
+                "afdx_corpus_version": meta.get("afdx_corpus_version"),
                 "corpus_hash": _store_corpus_hash(state),
             },
         )
@@ -543,10 +557,13 @@ def demo(manifest_path: Path | str = DEFAULT_MANIFEST, tolerance_us: int = DEFAU
         raise SystemExit(
             f"error: {manifest_path} not found; run python -m bench.afdx.generate_afdx_traces first"
         )
-    scenarios, digest = load_corpus(manifest_path)
+    try:
+        scenarios, corpus = _load(manifest_path)
+    except corpus_identity.CorpusIdentityError as exc:
+        raise SystemExit(f"error: the corpus failed verification, nothing was scored: {exc}") from None
     n_events = sum(len(s.fields["metadata"]["events"]) for s in scenarios)
     print(f"AFDX anomaly scorer {ANOMALY_SCORER_VERSION}  tolerance {tolerance_us} us")
-    print(f"corpus {manifest_path}  sha256 {digest[:16]}...")
+    print(f"corpus {manifest_path}  version {corpus.version} ({corpus.status})  sha256 {corpus.manifest_sha256}")
     print(f"{len(scenarios)} scenarios, {n_events} BAG/SkewMax events (headline: event level)\n")
     scorer_fn = afdx_anomaly_scorer(tolerance_us)
 

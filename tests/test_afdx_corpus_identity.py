@@ -31,6 +31,8 @@ from bench.afdx import corpus_identity as ci
 from bench.afdx import generate_afdx_traces as gen
 
 REPO = Path(__file__).resolve().parents[1]
+# Captured at import, before the autouse fixture patches them.
+REAL_VERSION, REAL_REGISTRY_PATH, REAL_DATA_ROOT = ci.CORPUS_VERSION, ci.REGISTRY_PATH, ci.DATA_ROOT
 V = "9.9.9"
 SIDS = ("S001_bag", "C001_clean")
 PCAP = "pcap/S001_bag_netA.pcap"
@@ -514,6 +516,12 @@ def test_register_requires_each_identity_to_match_the_code(tmp_path, field, chan
     assert not ci.REGISTRY_PATH.exists()
 
 
+def test_real_paths_are_the_committed_registry_and_the_default_root():
+    """Premise: exact paths under the repo, read before patching; nothing is opened or written."""
+    assert REAL_REGISTRY_PATH == REPO / "data" / "afdx_reference" / "registry.json"
+    assert REAL_DATA_ROOT == REPO / "data" / "afdx"
+
+
 def test_identity_constants_are_the_stated_ones():
     """Premise: literals here; scapy comes from requirements.txt, not from the code."""
     assert (ci.GENERATOR, ci.GENERATOR_VERSION, ci.RECEIVER_REFERENCE) == (
@@ -647,9 +655,12 @@ def test_register_creates_the_first_registry_only_when_told_to(pair):
     assert json.loads(ci.REGISTRY_PATH.read_bytes()) == registry_doc({V: entry(pair[0])})
 
 
-def test_register_init_refuses_an_existing_registry(pair):
-    """Premise: a valid registry exists, so init must not start over."""
+@pytest.mark.parametrize("raw", [None, b"", b"{", b"[]"], ids=["valid", "empty", "malformed", "list"])
+def test_register_init_refuses_an_existing_registry(pair, raw):
+    """Premise: a registry file exists, valid or not, so init must not start over."""
     write_registry(ci.REGISTRY_PATH, {"1.0.0": GOOD})
+    if raw is not None:
+        ci.REGISTRY_PATH.write_bytes(raw)
     before = ci.REGISTRY_PATH.read_bytes()
     with pytest.raises(ci.CorpusIdentityError, match="exists"):
         ci.register(*pair, init=True)
@@ -1043,15 +1054,19 @@ def test_changed_content_under_the_same_version_fails(small, tmp_path, monkeypat
 
 
 def test_current_code_generates_the_registered_corpus(tmp_path, monkeypatch):
-    """Full generation against the COMMITTED registry (read only). Premise: code whose output
-    changes without a new version must fail here, on any machine."""
+    """Full generation against the committed registry's bytes, through a temporary copy. Premise:
+    code whose output changes without a new version must fail here, on any machine. The default
+    root and the registry stay redirected, so nothing real can be written."""
     committed = REPO / "data" / "afdx_reference" / "registry.json"
     assert committed.is_file(), "no committed registry"
-    monkeypatch.undo()                                        # real version and registry
     before = committed.read_bytes()
+    ci.REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    ci.REGISTRY_PATH.write_bytes(before)
+    monkeypatch.setattr(ci, "CORPUS_VERSION", REAL_VERSION)
     gen.main(str(tmp_path / "full"))
-    ci.verify_corpus(tmp_path / "full" / f"v{ci.CORPUS_VERSION}")
+    ci.verify_corpus(tmp_path / "full" / f"v{REAL_VERSION}")
     assert committed.read_bytes() == before
+    assert ci.REGISTRY_PATH.read_bytes() == before
 
 
 def generation_refused(root: Path, match: str) -> None:
