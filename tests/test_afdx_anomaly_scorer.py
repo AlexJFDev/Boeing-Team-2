@@ -12,6 +12,7 @@ Acceptance criteria (backlog wording):
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -25,6 +26,7 @@ from inspect_ai.scorer import Metric, MetricProtocol, SampleScore, Score, Target
 from inspect_ai.solver import TaskState, generate
 
 from bench.afdx import anomaly_scorer as sc
+from bench.afdx import corpus_identity as ci
 from bench.loader import load_tasks
 from bench.provenance import sha256_file
 from bench.scorers import rescore_raw_output
@@ -368,7 +370,8 @@ def _state(raw: str, metadata: dict | None = None) -> TaskState:
 @pytest.mark.asyncio
 async def test_inspect_score_value_answer_and_metadata():
     raw = "Findings:\n" + answer(bag(), {"kind": "sn_gap", "vl_id": 1}, bag(sn=1))
-    meta = {"scenario_id": "M01_mixed", "group": "mixed", "corpus_manifest_sha256": "ab" * 32}
+    meta = {"scenario_id": "M01_mixed", "group": "mixed", "corpus_manifest_sha256": "ab" * 32,
+            "afdx_corpus_version": "9.9.9"}
     result = await sc.afdx_anomaly_scorer()(_state(raw, meta), Target(sc.canonical_events(BAG_EVENTS)))
     assert result is not None
     assert result.value == {**c(1, 1, 0, 1, 1, 0), "unparseable": 0}
@@ -377,9 +380,10 @@ async def test_inspect_score_value_answer_and_metadata():
     for key in ("scorer_version", "tolerance_us", "matching_rule", "event_tp", "event_fp",
                 "event_fn", "frame_tp", "frame_fp", "frame_fn", "unmatched_findings",
                 "unmatched_events", "malformed_findings", "parse_status", "out_of_scope_count",
-                "network_mismatch_count", "corpus_manifest_sha256"):
+                "network_mismatch_count", "corpus_manifest_sha256", "afdx_corpus_version"):
         assert key in md, key
     assert md["scorer_version"] == sc.ANOMALY_SCORER_VERSION
+    assert (md["corpus_manifest_sha256"], md["afdx_corpus_version"]) == ("ab" * 32, "9.9.9")
     assert md["tolerance_us"] == 1000 and md["parse_status"] == sc.PARSE_OK_EXTRACTED
     assert md["out_of_scope_count"] == 1 and md["scenario_id"] == "M01_mixed"
     json.dumps(md)  # metadata must be serializable into the eval log
@@ -464,19 +468,65 @@ def test_sample_fields_fit_the_task_loader(tmp_path):
     assert md["anomaly_scorer_version"] == sc.ANOMALY_SCORER_VERSION
 
 
-def test_load_corpus_resolves_truth_through_manifest(tmp_path):
-    root = tmp_path / "corpus"
+@pytest.fixture
+def mini_corpus(tmp_path, monkeypatch):
+    """A registered two-scenario corpus. Premise: hashes come from hashlib here, the PCAPs are
+    arbitrary bytes (the scorer never parses them), and the registry is a temporary file."""
+    root = tmp_path / "v9.9.9"
     (root / "truth").mkdir(parents=True)
-    (root / "truth" / "S001_bag.json").write_text(json.dumps(BAG_ONLY))
-    (root / "truth" / "C001_clean.json").write_text(json.dumps(CLEAN))
-    manifest = {"generator": {"schema_version": "1.0"},
+    (root / "pcap").mkdir()
+    for sid, truth in (("S001_bag", BAG_ONLY), ("C001_clean", CLEAN)):
+        pcap = {n: f"pcap/{sid}_net{n}.pcap" for n in "AB"}
+        for path in pcap.values():
+            (root / path).write_bytes(path.encode())
+        (root / "truth" / f"{sid}.json").write_text(json.dumps({**truth, "scenario_id": sid, "pcap": pcap}))
+    files = {p.relative_to(root).as_posix(): {"sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
+                                              "size": len(p.read_bytes())}
+             for p in sorted(root.rglob("*")) if p.is_file()}
+    manifest = {"corpus": {"name": "afdx-traces", "version": "9.9.9"},
+                "generator": {"schema_version": "1.0", "generator": "bench.afdx.generate_afdx_traces",
+                              "generator_version": "1.0.0", "packet_library": "scapy==2.8.0",
+                              "receiver_reference": "bench.afdx.afdx_oracle", "receiver_model_version": "2.0"},
+                "files": files,
                 "scenarios": [{"id": "S001_bag", "category": "anomaly"},
                               {"id": "C001_clean", "category": "clean"}]}
     (root / "manifest.json").write_text(json.dumps(manifest))
+    registry = tmp_path / "registry.json"
+    digest = hashlib.sha256((root / "manifest.json").read_bytes()).hexdigest()
+    registry.write_text(json.dumps({"registry_version": "1", "corpus": "afdx-traces", "versions": {
+        "9.9.9": {"status": "draft", "manifest_sha256": digest, "file_count": 6}}}))
+    monkeypatch.setattr(ci, "REGISTRY_PATH", registry)
+    return root
+
+
+def test_load_corpus_resolves_truth_through_manifest(mini_corpus):
+    root = mini_corpus
     scenarios, digest = sc.load_corpus(root / "manifest.json")
     assert digest == sha256_file(root / "manifest.json")
     assert [len(s.fields["metadata"]["events"]) for s in scenarios] == [1, 0]
     assert scenarios[0].fields["metadata"]["corpus_schema_version"] == "1.0"
+    assert {s.fields["metadata"]["corpus_manifest_sha256"] for s in scenarios} == {digest}
+    assert {s.fields["metadata"]["afdx_corpus_version"] for s in scenarios} == {"9.9.9"}
+
+
+def test_load_corpus_refuses_an_unregistered_corpus(mini_corpus):
+    """Premise: the same corpus; only its registry entry is gone."""
+    ci.REGISTRY_PATH.write_text(json.dumps({"registry_version": "1", "corpus": "afdx-traces", "versions": {
+        "1.0.0": {"status": "draft", "manifest_sha256": "a" * 64, "file_count": 6}}}))
+    with pytest.raises(ci.CorpusIdentityError, match="9.9.9"):
+        sc.load_corpus(mini_corpus / "manifest.json")
+
+
+def test_load_corpus_refuses_a_changed_pcap(mini_corpus):
+    """Premise: the scorer never reads PCAPs, so only whole-corpus verification notices."""
+    (mini_corpus / "pcap" / "S001_bag_netA.pcap").write_bytes(b"changed")
+    with pytest.raises(ci.CorpusIdentityError, match="S001_bag_netA.pcap"):
+        sc.load_corpus(mini_corpus / "manifest.json")
+
+
+def test_scorer_version_is_bumped_for_corpus_verification():
+    # literal on purpose: 1.0.0 neither verified the corpus nor reported its version
+    assert sc.ANOMALY_SCORER_VERSION == "1.1.0"
 
 
 def test_module_does_not_read_receiver_decisions():
