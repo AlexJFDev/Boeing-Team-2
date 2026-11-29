@@ -9,18 +9,27 @@ Receiver model (premises are restated in every scenario preamble):
     later frames are accepted only if SN == previous+1 or previous+2 (255 wraps to 1,
     0 is reserved). On a drop, 'drop_with_resync' sets previous := received SN,
     'drop_without_resync' leaves previous unchanged.
-  * Redundancy management (RM), per virtual link: of the IC-accepted copies, the first
-    is delivered; a later copy with the same SN is discarded. This is normal, not an alarm.
+  * Redundancy management (RM), per virtual link, after IC: an accepted frame is discarded
+    if the same SN was delivered on that link no more than SkewMax earlier, on either
+    network. Otherwise it is delivered and starts a new window. Discards and IC drops never
+    start, extend or enter a window. A discard is normal, not an alarm.
+    Times are whole microseconds, SkewMax is rounded down, and exactly SkewMax is inside.
+  * The SkewMax window is ASSUMED: no source we read gives a retention time, and UEI p. 34
+    can be read as discarding the late copy too (see README.md). SN 0 is out of model.
 """
 from __future__ import annotations
 
 from collections import defaultdict
+from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
 from scapy.utils import rdpcap
 
 from bench.afdx import afdx_synth as afdx
+
+# Bump when a receiver rule or a receiver premise in the preamble changes.
+RECEIVER_MODEL_VERSION = "2.0"   # 1.0 (never recorded) compared only with the last delivered SN
 
 TOL = 2e-6  # seconds; pcap timestamps have microsecond resolution
 RESYNC_RULES = ("drop_with_resync", "drop_without_resync")
@@ -35,6 +44,17 @@ def nxt(sn: int, k: int = 1) -> int:
 
 def in_window(prev: int, sn: int) -> bool:
     return sn in (nxt(prev, 1), nxt(prev, 2))
+
+
+def arrival_us(t_s: float) -> int:
+    """Arrival time in whole microseconds, ties rounded up (pcap times have none)."""
+    return int((Decimal(str(t_s)) * 1_000_000).to_integral_value(ROUND_HALF_UP))
+
+
+def skew_window_us(skew_max_ms: float) -> int:
+    """SkewMax in whole microseconds, rounded down so the window never exceeds SkewMax.
+    Decimal because in binary floating point 1.001 ms would floor to 1000."""
+    return int((Decimal(str(skew_max_ms)) * 1000).to_integral_value(ROUND_FLOOR))
 
 
 def udp_checksum_ok(raw: bytes) -> bool:
@@ -102,11 +122,11 @@ def analyze(frames: list[dict], vls: dict[int, dict]) -> dict:
 
 
 def decisions(frames: list[dict], vls: dict[int, dict], resync_rule: str) -> dict[str, dict]:
-    """Per-frame IC and RM decision under the given resync rule."""
+    """Per-frame IC and RM decision under the given resync rule. `frames` are in arrival order."""
     if resync_rule not in RESYNC_RULES:
         raise ValueError(resync_rule)
-    last: dict = {}
-    delivered: dict = {}
+    last: dict = {}                                                  # (VL, network) -> previous SN
+    delivered: defaultdict[int, dict[int, int]] = defaultdict(dict)  # VL -> SN -> latest delivery, us
     out: dict[str, dict] = {}
     for f in frames:
         if f["vl_id"] not in vls:
@@ -122,7 +142,12 @@ def decisions(frames: list[dict], vls: dict[int, dict], resync_rule: str) -> dic
                 last[key] = sn
         rm = "n/a"
         if ic == "accept":
-            rm = "discard_redundant" if delivered.get(f["vl_id"]) == sn else "deliver"
-            delivered[f["vl_id"]] = sn
+            memory, now = delivered[f["vl_id"]], arrival_us(f["t"])
+            window = skew_window_us(vls[f["vl_id"]]["skew_max_ms"])
+            if sn in memory and now - memory[sn] <= window:
+                rm = "discard_redundant"
+            else:
+                rm = "deliver"
+                memory[sn] = now
         out[f["id"]] = {"ic": ic, "rm": rm}
     return out
