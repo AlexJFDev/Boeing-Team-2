@@ -1108,6 +1108,18 @@ def test_base_check_exits_2_on_an_unreadable_base_registry(base_repo, capsys, ra
     assert run_base(capsys)[0] == 2
 
 
+def test_base_check_exits_2_on_duplicate_keys_in_the_base_registry(base_repo, capsys):
+    """Premise: the base is well formed and its last duplicate equals the PR's entry, so plain
+    json.loads sees the PR's own registry and only the duplicate rule can refuse it."""
+    intended = registry_doc({"1.0.0": DRAFT})
+    raw = dump(intended).replace(b'"status": "draft"', b'"status": "frozen", "status": "draft"')
+    assert raw != dump(intended)
+    assert json.loads(raw) == intended
+    base_repo(raw, {"1.0.0": DRAFT})
+    code, out = run_base(capsys)
+    assert code == 2 and "duplicate" in out
+
+
 def test_base_check_refuses_duplicate_keys_in_the_pr_registry(base_repo, capsys):
     """Premise: the last duplicate equals the base, so plain json.loads would accept it."""
     raw = dump(registry_doc({"1.0.0": DRAFT})).replace(b'"status": "draft"', b'"status": "frozen", "status": "draft"')
@@ -1661,6 +1673,48 @@ def test_ci_checks_the_registry_against_the_base_branch(steps):
     assert "git fetch" in s["run"] and "$BASE_REF" in s["run"] and "${{" not in s["run"]
     assert s["env"]["BASE_REF"] == "${{ github.base_ref }}"
     assert "continue-on-error" not in s and "if" not in s and "||" not in s["run"]
+
+
+# Literals on purpose, never read from the workflow.
+CI_STEPS = [
+    {"name": "Check the AFDX registry against the base branch",
+     "env": {"BASE_REF": "${{ github.base_ref }}"},
+     "run": 'if ! git fetch --no-tags --depth=1 origin "refs/heads/$BASE_REF"; then\n'
+            '  echo "::error::Could not fetch the base branch, so the AFDX registry was not checked."\n'
+            '  exit 2\n'
+            'fi\n'
+            'python -m bench.afdx.corpus_identity check-registry --base-ref FETCH_HEAD\n'},
+    {"name": "Generate AFDX traces", "run": "python -m bench.afdx.generate_afdx_traces"},
+    {"name": "Verify the AFDX corpus", "run": "python -m bench.afdx.corpus_identity verify"},
+]
+
+
+@pytest.mark.parametrize("expected", CI_STEPS, ids=["base_check", "generate", "verify"])
+def test_ci_f7_step_is_exactly_this(steps, expected):
+    """Premise: this reads the workflow's text and does not execute it. The whole step is compared,
+    so an added if, continue-on-error, shell, env or any other key fails too. GitHub's default
+    shell stops at the first failing command, so nothing in the script may hide its exit code."""
+    found = [s for s in steps if s.get("name") == expected["name"]]
+    assert found == [expected]
+    for hides in ("|", "&", "set +e", "exit 0", "trap", "; true"):
+        assert hides not in found[0]["run"]
+
+
+def test_ci_f7_steps_run_in_order_right_before_the_tests(steps):
+    """Premise: workflow text only. Nothing sits between the F7 steps and the tests."""
+    names = [s.get("name") for s in steps]
+    assert names[-4:] == [*(s["name"] for s in CI_STEPS), "Run unit tests"]
+
+
+def test_ci_job_cannot_skip_or_hide_the_f7_steps():
+    """Premise: workflow text only. Exact job and workflow keys, so no job-level if,
+    continue-on-error, needs, defaults or env, no workflow-level defaults or env, and no path
+    filter on the trigger. YAML 1.1 reads the key `on` as true."""
+    doc = yaml.safe_load((REPO / ".github/workflows/tests.yml").read_text(encoding="utf-8"))
+    assert set(doc) == {"name", True, "permissions", "jobs"}
+    assert doc[True] == {"pull_request": {"branches": ["development", "production"]}}
+    assert set(doc["jobs"]) == {"pytest"}
+    assert set(doc["jobs"]["pytest"]) == {"runs-on", "steps"}
 
 
 def test_ci_never_registers(steps):
