@@ -298,6 +298,19 @@ def test_linked_directory_fails(corpus, tmp_path):
     refused(corpus, "truth")
 
 
+def test_corpus_directory_that_is_itself_a_link_fails(corpus, tmp_path):
+    """Premise: the target verifies under its own path; the link has the right name and reaches the
+    same files, so only the link rule can fail. Regression guard."""
+    (tmp_path / "links").mkdir()
+    link = tmp_path / "links" / corpus.name
+    link_dir(link, corpus)
+    ci.verify_corpus(corpus)
+    assert tree(link) == tree(corpus)
+    assert refused(link) == f"{link}: links are not allowed"
+    with pytest.raises(ci.CorpusIdentityError, match="links are not allowed"):
+        ci.verify_staged(link, V)
+
+
 def test_listed_file_without_a_scenario_fails(corpus):
     """Premise: manifest, disk and registry agree; only the scenario list does not."""
     (corpus / "truth/X.json").write_bytes(dump(truth_doc("X")))
@@ -606,6 +619,44 @@ def test_unsafe_scenario_id_is_rejected_unread(corpus, sid):
     assert os.path.normcase(str(corpus.parent / "outside.json")) not in opened
 
 
+DEVICES = ["CON", "con", "Prn", "AUX", "NUL", "nul", "COM1", "com9", "LPT1", "lpt9"]
+
+
+@pytest.mark.parametrize("sid", DEVICES)
+def test_device_name_as_a_scenario_id_is_rejected(corpus, sid):
+    """Premise: the ID has only allowed characters and the registry pins the manifest. The control
+    ID differs by one letter and is not called unsafe, so the device-name rule is what fails here.
+    No file with a device name is created. Regression guard."""
+    assert re.fullmatch(r"[A-Za-z0-9_]+", sid)
+    clean = (corpus / "manifest.json").read_bytes()
+    edit_manifest(corpus, lambda m: m["scenarios"].append({"id": sid, "category": "clean"}))
+    pin(corpus)
+    assert refused(corpus) == f"manifest.json: scenario 2 has an unsafe id {sid!r}"
+    (corpus / "manifest.json").write_bytes(clean)
+    edit_manifest(corpus, lambda m: m["scenarios"].append({"id": sid + "X", "category": "clean"}))
+    pin(corpus)
+    message = refused(corpus, f"files does not list truth/{sid}X.json")
+    assert "unsafe" not in message
+
+
+@pytest.mark.parametrize("name", DEVICES)
+def test_device_name_as_a_listed_file_is_rejected(corpus, name):
+    """Premise: folder, characters and extension are valid, and the registry pins the manifest and
+    its file count. The control path differs by one letter and is not called unsafe. No file with
+    a device name is created. Regression guard."""
+    clean = (corpus / "manifest.json").read_bytes()
+
+    def list_one(path: str) -> None:
+        (corpus / "manifest.json").write_bytes(clean)
+        edit_manifest(corpus, lambda m: m["files"].update({path: {"sha256": "a" * 64, "size": 1}}))
+        write_registry(ci.REGISTRY_PATH, {V: entry(corpus) | {"file_count": 7}})
+
+    list_one(f"truth/{name}.json")
+    assert refused(corpus) == f"manifest.json: unsafe path 'truth/{name}.json' in files"
+    list_one(f"truth/{name}X.json")
+    assert refused(corpus) == f"manifest.json: truth/{name}X.json belongs to no listed scenario"
+
+
 @pytest.mark.parametrize("path", ["../outside.pcap", "/outside.pcap", "pcap\\S001_bag_netA.pcap",
                                   "pcap/C001_clean_netA.pcap"])
 def test_unsafe_path_inside_a_truth_file_is_rejected(corpus, path):
@@ -665,6 +716,140 @@ def test_register_init_refuses_an_existing_registry(pair, raw):
     with pytest.raises(ci.CorpusIdentityError, match="exists"):
         ci.register(*pair, init=True)
     assert ci.REGISTRY_PATH.read_bytes() == before
+
+
+class PartialWrite:
+    """A file handle that writes a few bytes and then fails, as a full disk would."""
+
+    def __init__(self, handle, error):
+        self.handle, self.error = handle, error
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.handle.close()
+
+    def close(self):
+        self.handle.close()
+
+    def write(self, data):
+        self.handle.write(data[:10])
+        self.handle.flush()
+        raise self.error
+
+
+@pytest.fixture
+def break_writes(monkeypatch):
+    """break_writes[name] = error makes creating a file of that name fail after a partial write.
+    Remove the key to let it work again. break_writes["reached"] counts the failures."""
+    state: dict = {"reached": 0}
+    real = Path.open
+
+    def fake(self, mode="r", *args, **kw):
+        handle = real(self, mode, *args, **kw)
+        if "x" in mode and self.name in state:
+            state["reached"] += 1
+            return PartialWrite(handle, state[self.name])
+        return handle
+
+    monkeypatch.setattr(Path, "open", fake)
+    return state
+
+
+FAILURES = [OSError("disk full"), KeyboardInterrupt("disk full")]
+
+
+@pytest.mark.parametrize("error", FAILURES, ids=["error", "interrupt"])
+def test_register_survives_a_failed_temporary_write(pair, break_writes, error):
+    """Premise: the registry is valid and the write stops after a few bytes. The registry keeps its
+    bytes, this call leaves no temporary file, and a later registration works."""
+    write_registry(ci.REGISTRY_PATH, {"1.0.0": GOOD})
+    before = ci.REGISTRY_PATH.read_bytes()
+    break_writes["registry.json.tmp"] = error
+    with pytest.raises(type(error), match="disk full"):
+        ci.register(*pair)
+    assert break_writes["reached"] == 1
+    assert ci.REGISTRY_PATH.read_bytes() == before
+    assert os.listdir(ci.REGISTRY_PATH.parent) == ["registry.json"]
+    del break_writes["registry.json.tmp"]
+    ci.register(*pair)
+    assert json.loads(ci.REGISTRY_PATH.read_bytes()) == registry_doc({"1.0.0": GOOD, V: entry(pair[0])})
+
+
+@pytest.mark.parametrize("error", FAILURES, ids=["error", "interrupt"])
+def test_register_survives_a_failed_replace(pair, monkeypatch, error):
+    """Premise: the temporary file is complete and moving it into place fails, as when another
+    program holds the registry open."""
+    write_registry(ci.REGISTRY_PATH, {"1.0.0": GOOD})
+    before = ci.REGISTRY_PATH.read_bytes()
+    state = {"fail": True, "reached": 0}
+    real = os.replace
+
+    def fake(src, dst, **kw):
+        if state["fail"]:
+            state["reached"] += 1
+            assert Path(src).is_file()
+            raise error
+        return real(src, dst, **kw)
+
+    monkeypatch.setattr(os, "replace", fake)
+    with pytest.raises(type(error), match="disk full"):
+        ci.register(*pair)
+    assert state["reached"] == 1
+    assert ci.REGISTRY_PATH.read_bytes() == before
+    assert os.listdir(ci.REGISTRY_PATH.parent) == ["registry.json"]
+    state["fail"] = False
+    ci.register(*pair)
+    assert json.loads(ci.REGISTRY_PATH.read_bytes()) == registry_doc({"1.0.0": GOOD, V: entry(pair[0])})
+
+
+def test_register_never_touches_a_temporary_file_it_did_not_create(pair, capsys):
+    """Premise: registry.json.tmp already exists, for example after a hard crash. It may belong to
+    another run, so the call refuses, names it and changes nothing."""
+    write_registry(ci.REGISTRY_PATH, {"1.0.0": GOOD})
+    before = ci.REGISTRY_PATH.read_bytes()
+    leftover = ci.REGISTRY_PATH.with_name("registry.json.tmp")
+    leftover.write_bytes(b"someone else's")
+    with pytest.raises((ci.CorpusIdentityError, OSError), match="registry.json.tmp"):
+        ci.register(*pair)
+    assert ci.main(["register", str(pair[0]), "--repeat", str(pair[1])]) == 1
+    assert "registry.json.tmp" in capsys.readouterr().err
+    assert leftover.read_bytes() == b"someone else's"
+    assert ci.REGISTRY_PATH.read_bytes() == before
+    assert sorted(os.listdir(ci.REGISTRY_PATH.parent)) == ["registry.json", "registry.json.tmp"]
+
+
+@pytest.mark.parametrize("error", FAILURES, ids=["error", "interrupt"])
+def test_register_init_survives_a_failed_write(pair, break_writes, error):
+    """Premise: no registry yet and the write stops after a few bytes. A partial registry would
+    block both init and normal registration."""
+    break_writes["registry.json"] = error
+    with pytest.raises(type(error), match="disk full"):
+        ci.register(*pair, init=True)
+    assert break_writes["reached"] == 1
+    assert os.listdir(ci.REGISTRY_PATH.parent) == []
+    del break_writes["registry.json"]
+    ci.register(*pair, init=True)
+    assert json.loads(ci.REGISTRY_PATH.read_bytes()) == registry_doc({V: entry(pair[0])})
+
+
+def test_register_init_never_removes_a_registry_created_meanwhile(pair, monkeypatch):
+    """Premise: another program creates the registry after init found none. Creating it fails, and
+    the file is not ours to remove."""
+    real = Path.open
+
+    def fake(self, mode="r", *args, **kw):
+        if "x" in mode and self == ci.REGISTRY_PATH:
+            with real(self, "wb") as handle:
+                handle.write(b"someone else's")
+        return real(self, mode, *args, **kw)
+
+    monkeypatch.setattr(Path, "open", fake)
+    with pytest.raises((ci.CorpusIdentityError, OSError), match="registry.json"):
+        ci.register(*pair, init=True)
+    assert ci.REGISTRY_PATH.read_bytes() == b"someone else's"
+    assert os.listdir(ci.REGISTRY_PATH.parent) == ["registry.json"]
 
 
 def register_refused(a, b, match: str) -> None:

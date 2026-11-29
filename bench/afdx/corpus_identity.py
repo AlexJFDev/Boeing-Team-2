@@ -19,6 +19,7 @@ base could not be read.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import importlib.metadata
 import json
@@ -27,7 +28,7 @@ import re
 import stat
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -411,14 +412,31 @@ def register(directory: Path | str, repeat: Path | str, init: bool = False) -> d
     _parse_registry(raw, "new registry")
     if init:
         REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with REGISTRY_PATH.open("xb") as handle:              # x: never replaces a file
-            handle.write(raw)
+        _create(REGISTRY_PATH, raw)
     else:
         temporary = REGISTRY_PATH.with_name(REGISTRY_PATH.name + ".tmp")
-        with temporary.open("xb") as handle:
-            handle.write(raw)
-        os.replace(temporary, REGISTRY_PATH)
+        _create(temporary, raw)
+        with _removed_on_failure(temporary):
+            os.replace(temporary, REGISTRY_PATH)
     return entry
+
+
+@contextlib.contextmanager
+def _removed_on_failure(path: Path) -> Iterator[None]:
+    """Remove a file this call created if the block fails. A failed removal does not hide why."""
+    try:
+        yield
+    except BaseException:
+        with contextlib.suppress(OSError):
+            path.unlink()
+        raise
+
+
+def _create(path: Path, raw: bytes) -> None:
+    """Write a new file, or leave none. Never touches a file that already exists."""
+    handle = path.open("xb")         # outside the cleanup: if this fails, the file is not ours
+    with _removed_on_failure(path), handle:
+        handle.write(raw)
 
 
 def _read_or_none(path: Path) -> bytes | None:

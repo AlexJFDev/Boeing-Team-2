@@ -313,6 +313,11 @@ To release a changed corpus: bump `CORPUS_VERSION`, generate twice into two dire
 
 `register --init` creates the first registry and refuses if any file is already there, valid or not. Without it, a missing registry is an error. Someone could still delete the registry and use `--init` again: only the base check (and only when the base branch has a registry) or review catches that.
 
+If writing fails, `register` removes the file it was creating and leaves the registry as it was. A hard crash (power loss, a killed process) or a file that cannot be deleted can still leave one behind:
+
+- `data/afdx_reference/registry.json.tmp`: later registrations refuse and name it. It is never deleted or overwritten automatically, because it may belong to another run. Check that no `register` is running and that `registry.json` is the committed one (`git status`, `git diff`), then delete the `.tmp` file and register again. Never rename it into place, and never commit it.
+- After `--init`, a partial `registry.json`: everything fails closed and names it. If the base branch has no registry and the file was never committed, delete it and run `--init` again. Otherwise get the committed file back from Git.
+
 ### Draft and frozen
 
 - A registered version's hash and file count never change and entries are never removed, whether draft or frozen.
