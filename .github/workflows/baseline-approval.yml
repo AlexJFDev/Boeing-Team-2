@@ -1,0 +1,70 @@
+name: Baseline approval
+
+# WBS 1.29 (issue #37). A PR that changes anything under data/regression/ (a new
+# regression baseline, or the manifest that lists it) fails this check unless it carries
+# the "baseline-approved" label. The regression check (regression.yml) forces an
+# intended scoring change to ship with a new baseline; this check makes that new
+# baseline a reviewed decision. Rewriting an existing baseline fails even with the label.
+# Procedure: docs/regression_baseline.md. Logic: bench/baseline_guard.py.
+#
+# With "baseline-approval" a required status check on development, an unlabelled
+# baseline change blocks the merge. Adding or removing the label re-runs the check.
+
+on:
+  pull_request:
+    branches: [development]
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: baseline-approval-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+# No path filter on purpose: a required check that is skipped never reports, and the
+# PR waits for it forever.
+
+jobs:
+  # The job name is the status check branch protection requires; renaming it silently
+  # drops the requirement, so tests/test_baseline_guard.py pins it.
+  baseline-approval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history, so the PR can be diffed against its base branch.
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Exit 0 pass, 1 rejected, 2 the check could not run. The labels and base branch
+      # are passed through env rather than interpolated into the script, so a crafted
+      # label name cannot inject shell commands.
+      - name: Check that baseline changes carry the approval label
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: >-
+          python -m bench.baseline_guard --base "origin/$BASE_REF" --labels "$LABELS"
+          --annotations --markdown baseline-approval.md
+
+      - name: Write the job summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f baseline-approval.md ]; then
+            cat baseline-approval.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## Baseline approval: ERROR" >> "$GITHUB_STEP_SUMMARY"
+            echo "No report was written; see the job log." >> "$GITHUB_STEP_SUMMARY"
+          fi
