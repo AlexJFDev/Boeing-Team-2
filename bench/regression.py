@@ -27,16 +27,23 @@ The regression set (``REGRESSION_VERSION``) is:
 The baseline (``data/regression/baseline_vX.Y.Z.json``) records every case's score from
 every scorer, the scorer versions, the corpus hash of each task file and the reference
 config. It is listed in ``data/regression/MANIFEST.json``, so an in-place edit is refused
-like any frozen corpus file (CLAUDE.md rule 4). A new baseline is a new version
-(refresh procedure: WBS 1.29).
+like any frozen corpus file (CLAUDE.md rule 4).
+
+The current baseline, the one ``check`` compares against, is the newest version listed
+in the manifest. A refresh (WBS 1.29, procedure in docs/regression_baseline.md) is a new
+file with a higher version, saved by ``record`` together with the reason for it; nothing
+else is edited, so every baseline change is a change under data/regression/, which CI
+lets through only with the ``baseline-approved`` label (bench/baseline_guard.py).
 
 Command line (exit status 1 if anything differs from the baseline):
 
-    python -m bench.regression show       # print the recorded baseline scores
+    python -m bench.regression show       # print the current baseline scores
     python -m bench.regression check      # run the regression set and compare
     python -m bench.regression check --log logs/<file>.eval    # compare an existing run
     python -m bench.regression check --markdown report.md     # also write a Markdown report
-    python -m bench.regression record 1.0.1                    # save a new baseline version
+    python -m bench.regression record 1.0.1 --reason "..."     # save a new baseline version
+    python -m bench.regression diff                            # what the last refresh changed
+    python -m bench.regression diff 1.0.0 1.0.1                # or between any two versions
 
 CI runs ``check --markdown`` on every pull request (WBS 1.26,
 .github/workflows/regression.yml) and posts the report on the PR. The report is
@@ -51,6 +58,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import tempfile
 from collections import defaultdict
@@ -67,7 +75,16 @@ from inspect_ai.model import ModelOutput
 from inspect_ai.scorer import Scorer
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 
-from bench.corpus import REPO_ROOT, CorpusError, add_to_manifest, relpath, task_corpus, verify_file
+from bench.corpus import (
+    MANIFEST_NAME,
+    REPO_ROOT,
+    CorpusError,
+    add_to_manifest,
+    manifest_entries,
+    relpath,
+    task_corpus,
+    verify_file,
+)
 from bench.loader import load_tasks
 from bench.scorers import (
     ADSB_SCORER_VERSION,
@@ -77,8 +94,9 @@ from bench.scorers import (
 )
 
 REGRESSION_VERSION = "1.0.0"
-BASELINE_VERSION = "1.0.0"  # the baseline `check` compares against
 REGRESSION_DIR = REPO_ROOT / "data" / "regression"
+BASELINE_NAME = re.compile(r"^baseline_v(\d+\.\d+\.\d+)\.json$")
+VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 
 # Pinned by path, not taken from bench.adsb.a1/a2: a new task version must not silently
 # change what the regression set measures. Moving to new task files is a new
@@ -108,8 +126,39 @@ class RegressionError(ValueError):
     """The baseline is missing or unreadable, or a run could not be compared."""
 
 
-def baseline_path(version: str = BASELINE_VERSION) -> Path:
-    return REGRESSION_DIR / f"baseline_v{version}.json"
+def version_key(version: str) -> tuple[int, ...]:
+    """Sort key for X.Y.Z, so 1.10.0 comes after 1.9.0."""
+    return tuple(int(part) for part in version.split("."))
+
+
+def listed_versions(directory: Path | None = None) -> list[str]:
+    """Every baseline version the manifest lists, oldest first."""
+    directory = directory or REGRESSION_DIR
+    try:
+        entries = manifest_entries(directory / MANIFEST_NAME)
+    except CorpusError as exc:
+        raise RegressionError(f"no baseline is listed: {exc}") from None
+    versions = [m.group(1) for name in entries if (m := BASELINE_NAME.match(name))]
+    return sorted(versions, key=version_key)
+
+
+def current_baseline_version(directory: Path | None = None) -> str:
+    """The baseline ``check`` compares against: the newest version in the manifest."""
+    versions = listed_versions(directory)
+    if not versions:
+        raise RegressionError("no baseline is listed in data/regression/MANIFEST.json; "
+                              "record one with: python -m bench.regression record 1.0.0 --reason ...")
+    return versions[-1]
+
+
+def previous_baseline_version(version: str, directory: Path | None = None) -> str | None:
+    """The listed version just before ``version``, or None if it is the first."""
+    older = [v for v in listed_versions(directory) if version_key(v) < version_key(version)]
+    return older[-1] if older else None
+
+
+def baseline_path(version: str | None = None) -> Path:
+    return REGRESSION_DIR / f"baseline_v{version or current_baseline_version()}.json"
 
 
 # ---------------------------------------------------------------------------
@@ -247,10 +296,13 @@ def current_setup() -> dict[str, Any]:
     }
 
 
-def build_baseline(log: EvalLog, version: str) -> dict[str, Any]:
+def build_baseline(log: EvalLog, version: str, reason: str | None = None,
+                   previous: str | None = None) -> dict[str, Any]:
     cases = scores_from_log(log)
     return {
         "baseline_version": version,
+        "previous_baseline": previous,   # the version this one replaces (WBS 1.29)
+        "reason": reason,                # why it was refreshed; the reviewer approves this
         **current_setup(),
         "inspect_ai_version": inspect_ai.__version__,   # recorded, not compared
         "summary": summarize(cases),
@@ -304,12 +356,14 @@ def setup_differences(baseline: dict[str, Any], setup: dict[str, Any]) -> list[s
     for key in ("regression_version", "response_kinds", "reference_config"):
         if baseline.get(key) != setup[key]:
             problems.append(f"{key} changed: baseline {baseline.get(key)!r}, now {setup[key]!r}")
-    for name, version in setup["scorers"].items():
-        old = baseline.get("scorers", {}).get(name)
+    old_scorers, new_scorers = baseline.get("scorers", {}), setup["scorers"]
+    for name in sorted(set(old_scorers) | set(new_scorers)):
+        old, version = old_scorers.get(name), new_scorers.get(name)
         if old != version:
             problems.append(f"scorer {name} version changed: baseline {old}, now {version}")
-    for path, digest in setup["corpus"].items():
-        old = baseline.get("corpus", {}).get(path)
+    old_corpus, new_corpus = baseline.get("corpus", {}), setup["corpus"]
+    for path in sorted(set(old_corpus) | set(new_corpus)):
+        old, digest = old_corpus.get(path), new_corpus.get(path)
         if old != digest:
             problems.append(f"corpus of {path} changed: baseline {old}, now {digest}")
     return problems
@@ -332,6 +386,7 @@ class CheckResult:
     differences: list[Difference]
     compared: int
     summary: dict[str, dict[str, dict[str, float]]] = field(default_factory=dict)  # this run's means
+    baseline_version: str = "?"
 
     @property
     def passed(self) -> bool:
@@ -345,7 +400,15 @@ def check(log: EvalLog | None = None, baseline: dict[str, Any] | None = None) ->
     current = scores_from_log(log)
     compared = sum(len(v) for v in current.values())
     return CheckResult(setup_differences(baseline, current_setup()),
-                       score_differences(baseline["cases"], current), compared, summarize(current))
+                       score_differences(baseline["cases"], current), compared, summarize(current),
+                       str(baseline.get("baseline_version", "?")))
+
+
+def compare_baselines(old: dict[str, Any], new: dict[str, Any]) -> CheckResult:
+    """What changed from one recorded baseline to another (``diff``, and the CI guard)."""
+    return CheckResult(setup_differences(old, new), score_differences(old["cases"], new["cases"]),
+                       sum(len(v) for v in new["cases"].values()), new.get("summary", {}),
+                       str(old.get("baseline_version", "?")))
 
 
 # ---------------------------------------------------------------------------
@@ -361,12 +424,13 @@ def _md_cell(text: str) -> str:
 
 
 def _means_table(baseline_summary: dict[str, dict[str, dict[str, float]]],
-                 current_summary: dict[str, dict[str, dict[str, float]]]) -> list[str]:
+                 current_summary: dict[str, dict[str, dict[str, float]]],
+                 labels: tuple[str, str] = ("baseline", "now")) -> list[str]:
     names = sorted(set(baseline_summary) | set(current_summary))
     head = ["response kind"]
     for n in names:
         short = SHORT_NAMES.get(n, n)
-        head += [f"{short} baseline", f"{short} now"]
+        head += [f"{short} {labels[0]}", f"{short} {labels[1]}"]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for kind in RESPONSE_KINDS:
         row = [kind]
@@ -389,23 +453,35 @@ def markdown_report(result: CheckResult | None = None, baseline: dict[str, Any] 
     lines = [REPORT_MARKER]
     if error is not None or result is None:
         lines += ["## Regression check: ERROR", "",
-                  f"The regression set could not be compared with baseline {BASELINE_VERSION}:", "",
+                  "The regression set could not be compared with the baseline:", "",
                   "```", error or "no result", "```"]
         return "\n".join(lines) + "\n"
 
+    version = baseline.get("baseline_version", result.baseline_version) if baseline else result.baseline_version
     verdict = "PASS" if result.passed else "FAIL"
     lines += [f"## Regression check: {verdict}", ""]
     if result.passed:
-        lines.append(f"All {result.compared} scores match baseline {BASELINE_VERSION} "
+        lines.append(f"All {result.compared} scores match baseline {version} "
                      f"(regression set {REGRESSION_VERSION}).")
     else:
         lines.append(f"{len(result.differences)} score(s) and {len(result.setup_problems)} setup "
-                     f"item(s) differ from baseline {BASELINE_VERSION} "
+                     f"item(s) differ from baseline {version} "
                      f"({result.compared} scores compared).")
     lines += ["", "The check is exact: a score that differs from the baseline in either direction "
-              "fails. An intended scoring change needs a new baseline version, recorded with "
-              "`python -m bench.regression record <version>`."]
+              "fails. An intended scoring change needs a new baseline version in the same PR, "
+              "recorded with `python -m bench.regression record <version> --reason \"...\"` and "
+              "approved with the `baseline-approved` label (docs/regression_baseline.md)."]
+    lines += _change_sections(result)
 
+    if baseline is not None:
+        lines += ["", "### Mean score per response kind", ""]
+        lines += _means_table(baseline.get("summary", {}), result.summary)
+    return "\n".join(lines) + "\n"
+
+
+def _change_sections(result: CheckResult) -> list[str]:
+    """The setup-change list and the changed-scores table, shared by check and diff."""
+    lines: list[str] = []
     if result.setup_problems:
         lines += ["", "### Setup changed", ""]
         lines += [f"- {_md_cell(p)}" for p in result.setup_problems]
@@ -429,11 +505,34 @@ def markdown_report(result: CheckResult | None = None, baseline: dict[str, Any] 
         if len(result.differences) > MAX_LISTED:
             lines += ["", f"...and {len(result.differences) - MAX_LISTED} more. "
                       "The full list is in the job log."]
+    return lines
 
-    if baseline is not None:
-        lines += ["", "### Mean score per response kind", ""]
-        lines += _means_table(baseline.get("summary", {}), result.summary)
+
+def baseline_diff_markdown(old: dict[str, Any], new: dict[str, Any]) -> str:
+    """What a baseline refresh changes, for the reviewer who approves it (WBS 1.29)."""
+    result = compare_baselines(old, new)
+    old_v, new_v = old.get("baseline_version", "?"), new.get("baseline_version", "?")
+    lines = [f"### Baseline {old_v} -> {new_v}", "",
+             f"Reason recorded: {_md_cell(str(new.get('reason') or '(none recorded)'))}", ""]
+    if result.passed:
+        lines.append("Same setup and the same scores as the previous baseline.")
+    else:
+        lines.append(f"{len(result.differences)} score(s) and {len(result.setup_problems)} setup "
+                     f"item(s) differ ({result.compared} scores in {new_v}).")
+        if not result.differences:
+            lines.append("No score changed; only the setup above.")
+    lines += _change_sections(result)
+    lines += ["", "#### Mean score per response kind", ""]
+    lines += _means_table(old.get("summary", {}), new.get("summary", {}), (old_v, new_v))
     return "\n".join(lines) + "\n"
+
+
+def display(path: Path) -> str:
+    """The repo-relative path when there is one, else the path as given."""
+    try:
+        return relpath(path)
+    except CorpusError:
+        return str(path)
 
 
 def write_report(path: str | Path, text: str) -> None:
@@ -463,7 +562,9 @@ def summary_table(summary: dict[str, dict[str, dict[str, float]]]) -> str:
 
 
 def _show(baseline: dict[str, Any], path: Path) -> None:
-    print(f"baseline {relpath(path)} (regression set {baseline['regression_version']})")
+    print(f"baseline {display(path)} (regression set {baseline['regression_version']})")
+    if baseline.get("reason"):
+        print(f"  replaces {baseline.get('previous_baseline')}: {baseline['reason']}")
     for f, digest in baseline["corpus"].items():
         print(f"  corpus {f}: {digest[:16]}...")
     print("  scorers: " + ", ".join(f"{n} {v}" for n, v in baseline["scorers"].items()))
@@ -473,18 +574,68 @@ def _show(baseline: dict[str, Any], path: Path) -> None:
           f"{sum(len(v) for v in baseline['cases'].values())} scores (mean score per response kind)")
 
 
+def print_diff(old: dict[str, Any], new: dict[str, Any]) -> None:
+    result = compare_baselines(old, new)
+    print(f"baseline {old['baseline_version']} -> {new['baseline_version']}")
+    print(f"  reason: {new.get('reason') or '(none recorded)'}")
+    for problem in result.setup_problems:
+        print(f"SETUP CHANGED: {problem}")
+    for diff in result.differences:
+        print(f"CHANGED: {diff}")
+    if result.passed:
+        print("no change: same setup and same scores")
+    else:
+        print(f"{len(result.differences)} score(s) and {len(result.setup_problems)} setup item(s) changed")
+
+
+def record(version: str, reason: str) -> tuple[Path, dict[str, Any]]:
+    """Run the regression set and save it as a new baseline, which becomes the current one.
+
+    Refused, before the run, when the version is malformed, not newer than the current
+    baseline, or the reason is empty; and after it when the run matches the current
+    baseline exactly (nothing to refresh).
+    """
+    if not VERSION.match(version):
+        raise RegressionError(f"baseline version {version!r} is not X.Y.Z")
+    if not reason.strip():
+        raise RegressionError("give the reason for the refresh with --reason")
+    try:
+        previous: str | None = current_baseline_version()
+    except RegressionError:
+        previous = None   # the first baseline
+    if previous is not None and version_key(version) <= version_key(previous):
+        raise RegressionError(f"{version} is not newer than the current baseline {previous}; "
+                              "a refresh is a higher version")
+    path = baseline_path(version)
+    if path.exists():
+        raise RegressionError(f"{path.name} already exists; a new baseline is a new version")
+    baseline = build_baseline(run_regression(), version, reason.strip(), previous)
+    if previous is not None and compare_baselines(load_baseline(baseline_path(previous)), baseline).passed:
+        raise RegressionError(f"the run matches baseline {previous} exactly (same setup, same "
+                              "scores); there is nothing to refresh")
+    write_baseline(baseline, path)
+    return path, baseline
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m bench.regression",
-                                     description="Regression task set and baseline scores (WBS 1.25).")
+                                     description="Regression task set and baseline scores (WBS 1.25, 1.29).")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("show", help="print the recorded baseline scores")
+    sub.add_parser("show", help="print the current baseline scores")
     p_check = sub.add_parser("check", help="run the regression set and compare with the baseline")
     p_check.add_argument("--log", help="compare this .eval log instead of running")
     p_check.add_argument("--log-dir", help="keep the run's .eval log here")
     p_check.add_argument("--markdown", metavar="PATH",
                          help="also write the result as a Markdown report (used by CI)")
-    p_record = sub.add_parser("record", help="run the regression set and save a NEW baseline version")
+    p_record = sub.add_parser("record", help="run the regression set and save it as a NEW, "
+                                             "higher baseline version, which becomes the current one")
     p_record.add_argument("version", help="baseline version, e.g. 1.0.1")
+    p_record.add_argument("--reason", required=True,
+                          help="why the baseline changes, e.g. the scorer change and its PR")
+    p_diff = sub.add_parser("diff", help="what changed between two baselines "
+                                         "(default: the current one and the one before it)")
+    p_diff.add_argument("old", nargs="?", help="older version (default: the one before NEW)")
+    p_diff.add_argument("new", nargs="?", help="newer version (default: the current baseline)")
     args = parser.parse_args(argv)
 
     try:
@@ -493,14 +644,20 @@ def main(argv: list[str] | None = None) -> int:
             _show(load_baseline(path), path)
             return 0
         if args.command == "record":
-            path = baseline_path(args.version)
-            baseline = build_baseline(run_regression(), args.version)
-            sha = write_baseline(baseline, path)
-            print(f"saved {relpath(path)} (sha256 {sha}); listed in {relpath(path.parent / 'MANIFEST.json')}")
+            path, baseline = record(args.version, args.reason)
+            print(f"saved {display(path)}, listed in {display(path.parent / MANIFEST_NAME)}; "
+                  f"it is now the current baseline")
             print(summary_table(baseline["summary"]))
-            if args.version != BASELINE_VERSION:
-                print(f"note: check still compares against {BASELINE_VERSION}; "
-                      f"set BASELINE_VERSION to {args.version} to switch")
+            if baseline["previous_baseline"]:
+                print()
+                print_diff(load_baseline(baseline_path(baseline["previous_baseline"])), baseline)
+            return 0
+        if args.command == "diff":
+            new_v = args.new or current_baseline_version()
+            old_v = args.old or previous_baseline_version(new_v)
+            if old_v is None:
+                raise RegressionError(f"baseline {new_v} is the first one; there is nothing to compare")
+            print_diff(load_baseline(baseline_path(old_v)), load_baseline(baseline_path(new_v)))
             return 0
         baseline = load_baseline()
         log = read_eval_log(args.log) if args.log else run_regression(args.log_dir)
@@ -518,11 +675,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"SETUP CHANGED: {problem}")
     for diff in result.differences:
         print(f"CHANGED: {diff}")
+    version = baseline["baseline_version"]
     if result.passed:
-        print(f"PASS: all {result.compared} scores match baseline {BASELINE_VERSION}")
+        print(f"PASS: all {result.compared} scores match baseline {version}")
         return 0
     print(f"FAIL: {len(result.differences)} score(s) and {len(result.setup_problems)} setup "
-          f"item(s) differ from baseline {BASELINE_VERSION}")
+          f"item(s) differ from baseline {version}")
     return 1
 
 
