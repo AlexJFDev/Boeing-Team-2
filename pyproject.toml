@@ -20,5 +20,6 @@ include = ["bench*", "runner*"]
 pythonpath = ["."]
 testpaths = ["tests"]
 markers = [
-    "docker: tests requiring a running Docker daemon"
+    "docker: tests requiring a running Docker daemon",
+    "ollama: tests requiring a running Ollama server (excluded in CI; run with `pytest -m ollama`)",
 ]
