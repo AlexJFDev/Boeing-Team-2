@@ -1,5 +1,7 @@
 import json
+import os
 import socket
+from urllib.parse import urlparse
 
 import pytest
 from inspect_ai import eval as inspect_eval
@@ -62,7 +64,24 @@ def test_mockllm_five_identical_completions(tmp_path):
     assert len(outputs) == 5 and len(set(outputs)) == 1
 
 
+def _require_ollama(timeout: float = 2.0) -> None:
+    """Fail (never skip) fast when the Ollama daemon is unreachable."""
+    base = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+    u = urlparse(base if "//" in base else f"//{base}")
+    host, port = u.hostname or "localhost", u.port or 11434
+    try:
+        socket.create_connection((host, port), timeout=timeout).close()
+    except OSError as e:
+        pytest.fail(
+            f"Ollama is not reachable at {host}:{port} ({e}). Start it with "
+            "`ollama serve` (and `ollama pull llama3.1`), or set OLLAMA_BASE_URL.",
+            pytrace=False,
+        )
+
+
+@pytest.mark.ollama
 def test_ollama_five_identical_completions(tmp_path):
+    _require_ollama()
     cfg = load_run_config("configs/baseline.json")
     [log] = inspect_eval(
         TASK,
@@ -71,6 +90,10 @@ def test_ollama_five_identical_completions(tmp_path):
         seed=cfg.seed,
         epochs=5,
         log_dir=str(tmp_path),
+        # Bound the run so a dead or stalled endpoint can never hang the suite.
+        max_retries=0,
+        timeout=120,
+        time_limit=600,
     )
     assert log.status == "success"
     outputs = [s.output.completion for s in log.samples]
