@@ -1,5 +1,8 @@
 # Team setup guide
 
+This is the install-and-run walkthrough. Every flag, config field and environment
+variable is listed in [reference.md](reference.md).
+
 How to get a working development environment for the benchmark runner: Python
 virtual environment, Inspect AI, Ollama, an optional vLLM server (VT ARC for Virginia
 Tech students), and Docker. When you finish, `inspect eval --help` runs and the smoke
@@ -11,11 +14,11 @@ test passes against a local model.
 | --- | --- | --- |
 | Python | 3.10 or newer (developed on 3.14) | Everything |
 | Git | any recent | Cloning, branches |
-| Ollama | any recent | Running local models (task 1.5 onward) |
-| Docker | any recent | Sandboxed tools (tasks 1.8 onward) |
+| Ollama | any recent | Running local models |
+| Docker | any recent | Sandboxed tools and multi-turn tasks |
 
 Docker is not needed to complete this guide, but install it now so you are not
-blocked when the sandbox work lands.
+blocked when you work on sandboxed tools.
 
 ## 1. Clone the repository
 
@@ -191,24 +194,23 @@ is ever committed, rotate it immediately; removing it from the PR is not enough.
 
 ## Running from a run config
 
-`configs/run.yaml` shows the run-config format. It uses the same keys as
-`inspect eval --run-config`, and `runner.preflight` refuses to start, before any
-model call, if `model`, `generate_config.temperature`, `generate_config.seed` or
-`metadata.corpus_version` is missing, or if a key is not recognised:
+`bench run` checks a YAML run config and refuses to start, before any model call and
+without writing a log, if a reproducibility field is missing or a key is not
+recognised:
 
 ```bash
 bench run configs/run.yaml
 ```
 
-`bench run` is the command-line entry point for `runner.preflight`; `python -m
-runner.preflight configs/run.yaml` does the same thing. It exits with 0 when the run
-succeeds, 1 when it fails, and 2 when the config is refused or the command line is
-wrong. The `bench` script is registered in `pyproject.toml`, so run `pip install -r
-requirements.txt` (or `pip install -e .`) once after pulling to get it.
+`configs/run.yaml` is the annotated template; copy it for a new run. Every field, flag,
+exit code and the refusal rules are in [reference.md](reference.md#run-config-for-bench-run).
+If `bench` is not found, run `pip install -r requirements.txt` again (it registers the
+script). Use `bench run` for any run whose results will be compared or reported; plain
+`inspect eval` is fine for quick checks. Exit codes: 0 success, 1 the run failed, 2 the
+config was refused.
 
 For `vllm/...` models it also checks that the endpoint is reachable and records what
-the endpoint lists for the model in the log. Optional `model_info_fields` names extra
-fields to record.
+the endpoint lists for the model in the log.
 
 ### Resuming a run and time limits
 
@@ -226,10 +228,11 @@ left behind is removed once its task has a newer log, so the directory ends with
 EvalLog per task. Use a directory that holds only this run (Inspect refuses to mix an
 unrelated run in; `--log-dir` defaults to `$INSPECT_LOG_DIR` or `logs`), and keep the
 config unchanged between launches. `--log-dir` is only accepted with `--resume`.
-Without `--resume`, every launch writes new logs, as before. A task that failed is
+Without `--resume`, every launch writes new logs. A task that failed is
 run again on resume; there is no retry loop inside one launch.
 
-The optional `time_limit` field is a limit in whole seconds (at least 1) per sample:
+The optional `time_limit` field (whole seconds, at least 1, per sample; see
+[reference.md](reference.md#run-config-for-bench-run)):
 
 ```yaml
 time_limit: 600
@@ -268,6 +271,38 @@ run is refused with return code 2 and no log is written, rather than running wit
 system message under a mislabelled log. `tasks/guardrail_example.py` shows how, and
 `python -m runner.preflight configs/guardrail_example.yaml` runs it.
 
+## Reproduce the reference run
+
+Two runs serve as references. Expected scores are kept in one place,
+[baseline.md](baseline.md), so check your output against it rather than against numbers
+quoted elsewhere.
+
+1. **Offline reference (no model server, no Docker).** The regression set replays fixed
+   answers through `mockllm/model` (temperature 0, seed 42) and compares every score
+   with the committed baseline `data/regression/baseline_v1.0.0.json`. After the install
+   steps above:
+
+   ```bash
+   python -m bench.regression check
+   ```
+
+   It prints `PASS: all N scores match baseline ...` and exits 0 on a clean machine; any
+   difference exits 1 and is listed. CI runs the same command on every PR.
+
+2. **Model reference (needs a model backend).** The current baseline config is
+   `configs/baseline_v1.3.0.yaml`. It needs the **VT ARC LLM API**: a VT account, an
+   ARC key, `ARC_BASE_URL` and `ARC_API_KEY` in `.env` (not the `VLLM_` pair used in
+   section 5), and the VT VPN when off campus. It cannot run on a clean machine without
+   that access. The local-Ollama alternative is `configs/baseline_v1.0.0.yaml`.
+
+   ```bash
+   bench baseline configs/baseline_v1.3.0.yaml
+   ```
+
+   Procedure, report files and expected scores: [baseline.md](baseline.md). Model
+   output is not guaranteed identical across servers even at temperature 0 and a fixed
+   seed, so compare against the recorded model identity in the logs.
+
 ## Multi-turn tool use
 
 Tasks that give the model tools use `bench.agent_loop.bench_solver`, which wraps
@@ -284,7 +319,7 @@ inspect eval tasks/multi_turn_demo.py --model mockllm/model
 
 ## Viewing results
 
-Eval logs are written to `logs/` (git-ignored). Browse them with:
+Eval logs are written to `logs/` (git-ignored; `INSPECT_LOG_DIR` changes the default). Browse them with:
 
 ```bash
 inspect view

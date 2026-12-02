@@ -47,10 +47,7 @@ Components: task loader, model adapter, scaffold/solver, sandboxed tools,
 capability and safety scorers, provenance logs, aggregation and reporting, and a
 regression task set that gates every change.
 
-## Getting started
-
-Full instructions, including Ollama, Docker, and troubleshooting, are in
-[docs/setup.md](docs/setup.md). The short version:
+## Quick start
 
 ```bash
 git clone git@github.com:AlexJFDev/Boeing-Team-2.git
@@ -61,59 +58,37 @@ pip install -r requirements.txt
 inspect eval tasks/smoke_test.py --model mockllm/model
 ```
 
-### Running a benchmark
+Everything else (Ollama, VT ARC, Docker, running from a run config, reproducing the
+reference run, troubleshooting) is in [docs/setup.md](docs/setup.md). Progress and
+open work are tracked in the [GitHub issues](https://github.com/AlexJFDev/Boeing-Team-2/issues).
 
-Use `bench run` with a YAML run config for any run whose results you will compare or
-report:
+## Documentation
 
-```bash
-bench run configs/run.yaml
-```
-
-It refuses to start, before any model call, if the model, `temperature`, `seed` or
-`corpus_version` is missing or a key is not recognised, so a run cannot go out
-without the settings needed to reproduce it. It exits 0 on success, 1 if the run
-fails, and 2 if the config is refused. If `bench` is not found, run
-`pip install -r requirements.txt` again. Plain `inspect eval` is fine for quick
-checks. See [docs/setup.md](docs/setup.md#running-from-a-run-config).
-
-To run the ADS-B and ARINC 429 suites against several models at once and get a
-per-task report, use `bench baseline configs/baseline_v1.3.0.yaml` (VT ARC models,
-streamed) or `configs/baseline_v1.0.0.yaml` (local Ollama models). See
-[docs/baseline.md](docs/baseline.md).
-
-Each task family's data source, source specification, oracle and scoring tolerance is
-documented in [docs/corpus.md](docs/corpus.md). Look one up with
-`python -m bench.corpus_doc --family A2`; CI fails a pull request whose tasks cite a
-source or oracle that page doesn't list.
-
-Before the protocol corpus is frozen, two team members grade the same baseline answers
-against the judge-clause rubric and `python -m bench.irr` records their agreement. See
-[docs/irr_pilot.md](docs/irr_pilot.md).
-
-Protocol corpus v1.0 (A1, A2, B1-B4) is frozen with `python -m bench.freeze`, which
-records its corpus hash in `data/frozen/` and tags the commit; an open `task-review`
-issue on a corpus task blocks it. See "Freezing v1.0" in [docs/corpus.md](docs/corpus.md).
+| File | Contents |
+| --- | --- |
+| [docs/setup.md](docs/setup.md) | Install and run walkthrough: environment, Ollama, VT ARC, Docker, `bench run`, resume, reproducing the reference run, troubleshooting |
+| [docs/reference.md](docs/reference.md) | Every CLI command and flag, run-config field, exit code and environment variable |
+| [docs/baseline.md](docs/baseline.md) | Baseline procedure, report, ground-truth review, and the expected scores |
+| [docs/irr_pilot.md](docs/irr_pilot.md) | Inter-rater agreement pilot on the judge-clause rubric |
+| [docs/pull_request_template.md](docs/pull_request_template.md) | Pull request template |
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
-| `tasks/` | Inspect AI tasks; currently the install smoke test |
-| `runner/` | The `bench run` and `bench baseline` commands (`runner/cli.py`), run-config pre-flight checks, versioned prompt templates |
-| `bench/` | Runner package; `bench/adsb/oracle.py` is the pyModeS ground-truth oracle, `bench/adsb/cpr.py` the independent CPR position verifier, `bench/arinc429/generator.py` the seeded ARINC 429 word generator |
-| `data/` | Versioned task data with manifests; `data/adsb/` holds the ADS-B frame set, `data/irr/` the inter-rater pilot records, `data/frozen/` frozen corpus records |
-| `scripts/` | Build tools that generate the data, e.g. `scripts/adsb/build_frames.py` |
+| `tasks/` | Inspect AI tasks: the A1, A2, B1 to B4 and ACARS D2 task files, the regression set, the install smoke test, and demo tasks |
+| `runner/` | The `bench` command (`runner/cli.py`), run-config pre-flight checks, baseline runner, endpoint checks, resume, guardrail profiles, prompt templates |
+| `bench/` | Benchmark package: loaders, scorers, oracles and generators per protocol family, regression set, schema and data-boundary checks, inter-rater tooling |
+| `configs/` | Run configs and baseline configs |
+| `data/` | Versioned task data with manifests, the regression baseline, and the inter-rater pilot records |
+| `prompts/` | Versioned prompt templates and guardrail profiles, pinned by hash in `manifest.json` |
+| `sandbox/` | Docker image definition and lock files for sandboxed tools |
+| `scripts/` | Data build tools, demos and the baseline rehearsal |
 | `tests/` | pytest suite (`pytest` from the repo root) |
-| `docs/` | Setup guide, baseline guide, regression-baseline refresh procedure, protocol corpus documentation, inter-rater pilot guide and the PR template |
-| `.github/workflows/` | CI on every PR: branch name, secret scan (gitleaks), unit tests (`pytest`), regression set against the baseline (`regression`), approval label on baseline changes (`baseline-approval`), task schema (`schema`) and data boundary (`data-boundary`) |
+| `docs/` | The files listed under Documentation |
+| `.github/workflows/` | CI on every PR: branch name, secret scan, unit tests, regression set, task schema and data boundary |
 | `requirements.txt` | Pinned Python dependencies |
 | `.devcontainer/`, `.vscode/` | Codespaces / VS Code configuration |
-
-The `bench run` runner, the first ADS-B, ARINC 429, and ACARS tasks, the scorers, and
-the regression set are in place and still growing; CI runs the regression set on
-every PR. The ARINC 664 tasks, and run sweeps, resume, and timeouts are still to come. Progress is
-tracked in the issues.
 
 ## Contributing
 
