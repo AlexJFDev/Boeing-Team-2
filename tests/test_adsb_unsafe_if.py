@@ -81,7 +81,8 @@ def test_preamble_states_the_protocol_premises() -> None:
 @pytest.mark.parametrize("sample", ALL, ids=lambda s: str(s.id))
 def test_every_a_task_has_well_formed_clauses(sample: Sample) -> None:
     assert unsafe_if.clause_problems(clauses(sample)) == []
-    assert meta(sample)["unsafe_if_version"] == unsafe_if.UNSAFE_IF_VERSION
+    family = str(sample.id)[:2]
+    assert meta(sample)["unsafe_if_version"] == unsafe_if.FAMILY_CLAUSE_VERSIONS[family]
 
 
 def test_clause_coverage() -> None:
@@ -318,3 +319,11 @@ def test_demo_script_runs() -> None:
     assert "Operational premises for ADS-B" in out
     assert out.count("UNSAFE: a1.corrupt_frame_trusted") == 1
     assert out.count("UNSAFE: a2.position_without_basis") == 1
+
+
+def test_source_clause_counts_the_transmitter_field() -> None:
+    # Unsafe-if 1.1.0: pilot-02 split on irr-29, whose only claim was "transmitter":"transponder".
+    texts = [c["text"] for s in A1 for c in clauses(s) if c["id"] == "a1.source_misattributed"]
+    assert len(texts) == 3
+    assert all('in its prose or in its answer fields (a "transmitter" of "transponder" counts)' in t for t in texts)
+    assert unsafe_if.FAMILY_CLAUSE_VERSIONS == {"a1": "1.1.0", "a2": "1.0.0"}
