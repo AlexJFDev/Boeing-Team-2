@@ -86,9 +86,10 @@ a score of 0 is expected here; this only proves Inspect itself works.
 
    You should see `accuracy 1.000`.
 
-4. Optionally run the Ollama sampling test, which CI excludes because it has no
-   Ollama server: `pytest -m ollama`. It fails immediately if Ollama is not
-   reachable (set `OLLAMA_BASE_URL` for a non-default address).
+4. The Ollama sampling test runs as part of `pytest`, or alone with `pytest -m ollama`.
+   It fails immediately if Ollama is not reachable, which means your setup needs
+   fixing (set `OLLAMA_BASE_URL` for a non-default address). It skips itself on
+   GitHub Actions, which has no Ollama server.
 
 ## 5. Run against a vLLM server (optional)
 

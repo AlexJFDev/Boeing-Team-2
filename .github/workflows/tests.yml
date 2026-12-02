@@ -30,7 +30,7 @@ jobs:
       - name: Generate AFDX traces
         run: python -m bench.afdx.generate_afdx_traces
 
-      # CI has no Ollama server. The ollama-marked test runs locally (`pytest -m ollama`)
-      # and fails loudly there if the daemon is down; it is not skipped.
+      # CI has no Ollama server, so the Ollama sampling test skips itself here (it
+      # fails locally if the daemon is down). -rs prints the skip reasons in the log.
       - name: Run unit tests
-        run: pytest -m "not ollama"
+        run: pytest -rs

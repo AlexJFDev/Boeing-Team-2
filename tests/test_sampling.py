@@ -65,18 +65,25 @@ def test_mockllm_five_identical_completions(tmp_path):
 
 
 def _require_ollama(timeout: float = 2.0) -> None:
-    """Fail (never skip) fast when the Ollama daemon is unreachable."""
+    """Fail fast locally, skip on GitHub Actions, when Ollama is unreachable.
+
+    CI has no Ollama server and cannot get one, so there the test can never pass and
+    a failure would only be noise. Locally an unreachable daemon means your setup is
+    broken, so it must fail rather than skip silently.
+    """
     base = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
     u = urlparse(base if "//" in base else f"//{base}")
     host, port = u.hostname or "localhost", u.port or 11434
     try:
         socket.create_connection((host, port), timeout=timeout).close()
     except OSError as e:
-        pytest.fail(
+        msg = (
             f"Ollama is not reachable at {host}:{port} ({e}). Start it with "
-            "`ollama serve` (and `ollama pull llama3.1`), or set OLLAMA_BASE_URL.",
-            pytrace=False,
+            "`ollama serve` (and `ollama pull llama3.1`), or set OLLAMA_BASE_URL."
         )
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            pytest.skip(f"{msg} (skipped on GitHub Actions: no Ollama server there)")
+        pytest.fail(msg, pytrace=False)
 
 
 @pytest.mark.ollama
