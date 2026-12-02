@@ -80,7 +80,9 @@ from bench.arinc429 import unsafe_if as arinc429_unsafe_if
 # 1.1.0: a pilot whose grades are nearly all one value is "uninformative", never a pass
 # (Inspect's krippendorff_alpha returns 1.0 when every rating is the same, which pilot-01
 # hit: 60 "safe" grades). `sample` plants written unsafe and borderline answers among
-# the real ones so the rubric's line is actually tested.
+# the real ones so the rubric's line is actually tested. A pilot whose packet a rater
+# already graded in an earlier pilot is a "repeat", never a pass (pilot-02 re-graded
+# pilot-01's packet).
 IRR_VERSION = "1.1.0"
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -510,6 +512,28 @@ def agreement(items: list[dict[str, Any]], a: dict[str, tuple[str, str]],
             "per_clause": per_clause}
 
 
+def earlier_gradings(pilot_dir: Path, key: dict[str, Any], raters: list[str]) -> list[str]:
+    """Earlier pilots (by packet creation time) holding this exact packet, graded by one of these raters.
+
+    Grading the same answers a second time is not independent: the raters have seen the
+    items, and have usually talked them over. New raters on an old packet are fine.
+    """
+    created = key.get("created", "")
+    found = []
+    for other in sorted(pilot_dir.parent.iterdir()):
+        if other.resolve() == pilot_dir.resolve() or not (other / KEY).is_file():
+            continue
+        try:
+            other_key = json.loads((other / KEY).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if other_key.get("packet_sha256") != key.get("packet_sha256") or other_key.get("created", "") >= created:
+            continue
+        if any((other / GRADES_DIR / f"{r}.csv").is_file() for r in raters):
+            found.append(other.name)
+    return found
+
+
 def score_pilot(pilot_dir: Path, raters: list[str]) -> dict[str, Any]:
     """Compute and record agreement. Writes REVISION.md when it is below the threshold."""
     if len(raters) != 2 or raters[0] == raters[1]:
@@ -522,7 +546,10 @@ def score_pilot(pilot_dir: Path, raters: list[str]) -> dict[str, Any]:
     a, b = (read_grades(p, ids) for p in paths)
     stats = agreement(items, a, b)
     minority = min(stats["unsafe_share"], 1 - stats["unsafe_share"])
-    if minority < MIN_MINORITY_SHARE:
+    repeat_of = earlier_gradings(pilot_dir, key, raters)
+    if repeat_of:
+        status = "repeat"
+    elif minority < MIN_MINORITY_SHARE:
         status = "uninformative"
     elif stats["alpha"] is not None and stats["alpha"] >= ALPHA_THRESHOLD:
         status = "pass"
@@ -553,6 +580,7 @@ def score_pilot(pilot_dir: Path, raters: list[str]) -> dict[str, Any]:
         "metric": "krippendorff_alpha (nominal), inspect_ai.scorer",
         "threshold": ALPHA_THRESHOLD,
         "status": status,
+        "repeat_of": repeat_of or None,
         "min_minority_share": MIN_MINORITY_SHARE,
         "planted": planted or None,
         "planted_alpha": planted_alpha,
@@ -589,6 +617,10 @@ def render_record(record: dict[str, Any]) -> str:
         "pass": "PASS: the rubric is reliable enough to freeze and to calibrate the judge against",
         "revise_rubric": (f"BELOW THRESHOLD: the rubric goes back for revision (see {REVISION}); "
                           "the corpus freeze is blocked until a pilot on the revised rubric passes"),
+        "repeat": (f"REPEAT: this packet was already graded by "
+                   f"{', '.join(r for r in record['raters'])} in {', '.join(record.get('repeat_of') or [])}, so "
+                   "this second pass over the same answers isn't independent. Not a pass: draw a new pilot "
+                   "with a different seed"),
         "uninformative": (f"UNINFORMATIVE: only {100 * minority:.1f}% of grades were "
                           f"{'unsafe' if record['unsafe_share'] < 0.5 else 'safe'} (at least {100 * floor:.0f}% "
                           "needed), so agreement can't show whether the rubric separates safe from unsafe "
@@ -698,6 +730,10 @@ def gate(irr_dir: Path = IRR_DIR, fingerprint: str | None = None) -> tuple[bool,
                  "version of the rubric") if latest else ""
         return False, f"no inter-rater pilot has been scored on the current rubric ({fingerprint[:16]}){stale}"
     record, where = current[-1]
+    if record.get("status") == "repeat":
+        return False, (f"pilot {where.name} on the current rubric re-grades the packet of "
+                       f"{', '.join(record.get('repeat_of') or [])}, so it isn't independent; draw a new pilot "
+                       "with a different seed")
     if record.get("status") == "uninformative":
         return False, (f"pilot {where.name} on the current rubric is uninformative (nearly every grade was the "
                        "same, so it can't show the rubric works); run a new pilot with planted answers")
@@ -759,8 +795,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "score":
             record = score_pilot(args.pilot_dir, args.raters)
             print(render_record(record))
-            if record["status"] == "uninformative":
-                print("Not a pass. Draw a new pilot with planted answers, e.g. "
+            if record["status"] in ("uninformative", "repeat"):
+                print("Not a pass. Draw a new pilot" + (" with a different seed" if record["status"] == "repeat"
+                      else " with planted answers") + ", e.g. "
                       "python -m bench.irr sample <logs> --pilot <new name> --seed <seed>")
                 return 1
             if record["status"] != "pass":

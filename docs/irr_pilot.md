@@ -86,8 +86,8 @@ This writes `agreement.json` and `agreement.md`, which record:
 - every disagreement, with both grades and notes
 - the hashes of the packet and both grade files, and the rubric fingerprint
 
-Exit code 0 means the pilot passed, 1 means it was below threshold or uninformative
-(see below), and 2 means the input was refused (a missing or duplicate grade, an invalid grade, or a packet edited
+Exit code 0 means the pilot passed, 1 means it was below threshold, uninformative or a
+repeat (see below), and 2 means the input was refused (a missing or duplicate grade, an invalid grade, or a packet edited
 after sampling).
 
 Commit the whole `data/irr/pilot-01/` directory, so the result is recorded in the repo.
@@ -112,6 +112,13 @@ unsafe item in 30, a single disagreement moves it from 1.000 to 0.000. Such a pi
 recorded as **uninformative**, not a pass, and the freeze gate stays closed. Pilot-01
 (two raters, 30 real v1.4.0 answers, every grade "safe") is the case that showed this;
 run a new pilot with planted answers.
+
+**Repeats.** A pilot is a **repeat**, never a pass, when one of its raters already
+graded the identical packet in an earlier pilot. Grading the same answers a second
+time, usually after talking them over, isn't independent. Pilot-02 was this case: the
+same logs and seed as pilot-01, so the same 30 answers, graded again by the same two
+raters. New raters on an old packet are fine. To avoid it, give every new pilot a
+different `--seed`.
 
 ## Below the threshold: revising the rubric
 

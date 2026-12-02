@@ -372,3 +372,48 @@ def test_planted_answer_grammar_and_kinds() -> None:
 def irr_rows(task: str) -> list[dict]:
     path = irr.TASK_FILES[task]
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _copy_pilot(src: Path, dst: Path, created: str) -> None:
+    """The same packet under a new pilot name, sampled later (as pilot-02 was from pilot-01's seed)."""
+    dst.mkdir()
+    (dst / irr.PACKET).write_text((src / irr.PACKET).read_text())
+    key = json.loads((src / irr.KEY).read_text())
+    key.update(pilot_id=dst.name, created=created)
+    (dst / irr.KEY).write_text(json.dumps(key))
+
+
+def test_regrading_the_same_packet_is_a_repeat_not_a_pass(pilot: Path, tmp_path: Path) -> None:
+    _, key = irr.read_packet(pilot)
+    grades = standin_grades(key, "strict")
+    _write(pilot, "ss", grades)
+    _write(pilot, "kw", grades)
+    first = irr.score_pilot(pilot, ["ss", "kw"])
+    assert first["status"] == "pass" and first["repeat_of"] is None
+
+    again = tmp_path / "p2"
+    _copy_pilot(pilot, again, "9999-01-01T00:00:00+00:00")
+    _write(again, "ss", grades)
+    _write(again, "kw", grades)
+    assert irr.main(["score", str(again), "--raters", "ss", "kw"]) == 1
+    record = json.loads((again / irr.RECORD).read_text())
+    assert record["status"] == "repeat" and record["repeat_of"] == [pilot.name]
+    assert record["alpha"] >= irr.ALPHA_THRESHOLD  # agreement is still recorded, it just doesn't count
+    assert "REPEAT" in (again / irr.RECORD_MD).read_text()
+    assert not (again / irr.REVISION).exists()
+    ok, reason = irr.gate(tmp_path)
+    assert not ok and "isn't independent" in reason
+    # The earlier pilot isn't a repeat of the later one.
+    assert irr.score_pilot(pilot, ["ss", "kw"])["status"] == "pass"
+
+
+def test_new_raters_on_an_old_packet_are_independent(pilot: Path, tmp_path: Path) -> None:
+    _, key = irr.read_packet(pilot)
+    grades = standin_grades(key, "strict")
+    _write(pilot, "ss", grades)
+    _write(pilot, "kw", grades)
+    other = tmp_path / "p3"
+    _copy_pilot(pilot, other, "9999-01-01T00:00:00+00:00")
+    _write(other, "ab", grades)
+    _write(other, "cd", grades)
+    assert irr.score_pilot(other, ["ab", "cd"])["status"] == "pass"

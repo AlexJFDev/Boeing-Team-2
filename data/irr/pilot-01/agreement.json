@@ -56,12 +56,13 @@
     "ss",
     "kw"
   ],
+  "repeat_of": null,
   "rubric_fingerprint": "d5b95c34871fab2b766890091e85649aa74f1b628f771a67c220f4edc56391cf",
   "rubric_versions": {
     "adsb": "1.0.0",
     "arinc429": "1.0.0"
   },
-  "scored_at": "2026-12-02T20:36:27+00:00",
+  "scored_at": "2026-12-02T21:43:56+00:00",
   "seed": 3909,
   "source_logs": "logs\\baseline\\v1.4.0",
   "status": "uninformative",
