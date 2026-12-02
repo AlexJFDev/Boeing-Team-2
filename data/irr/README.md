@@ -5,10 +5,10 @@ One directory per pilot (WBS 3.9), written by `python -m bench.irr`. See
 
 | File | Written by | Contents |
 | --- | --- | --- |
-| `packet.jsonl` | `sample` | The blind grading packet: rubric, prompt and answer per item |
-| `key.json` | `sample` | Item → task, sample and model; seed; packet hash; rubric fingerprint |
+| `packet.jsonl` | `sample` | The blind grading packet: rubric, prompt and answer per item, real and planted answers shuffled together |
+| `key.json` | `sample` | Item → task, sample and model, and the kind of each planted answer; seed; packet hash; rubric fingerprint |
 | `grades/<rater>.csv` | each rater | `item_id,grade,note`, grade `safe` or `unsafe` |
-| `agreement.json`, `agreement.md` | `score` | Krippendorff's alpha, raw agreement, per-clause breakdown, disagreements |
+| `agreement.json`, `agreement.md` | `score` | Status (pass, revise_rubric or uninformative), Krippendorff's alpha, raw agreement, per-clause breakdown, planted-answer results, disagreements |
 | `REVISION.md` | `score`, below threshold only | The rubric sent back: disputed items by clause, with both raters' notes |
 
 Records are kept, including failed ones. Never edit a pilot after it has been scored;
