@@ -1,15 +1,16 @@
 # CLAUDE.md
 
 Guidance for AI agents working in this repo. Humans should read `README.md`; setup
-steps are in `docs/setup.md`.
+steps are in `docs/setup.md`; every CLI flag, config field and environment variable is
+in `docs/reference.md`.
 
 ## What this project is
 
 An evaluation benchmark for AI assistants on commercial aircraft datalink analysis
 (ADS-B/Mode S, ARINC 429, ARINC 664/AFDX, ACARS/VDL2), built on Inspect AI with tasks
 in the METR Task Standard. It is a Virginia Tech capstone for the Boeing Aerospace Red
-Team. The runner, scorers, and task corpus are mostly **not written yet**; check the
-files that exist before assuming a module is there.
+Team. The runner, scorers and task corpus are still growing; check the files that exist
+before assuming a module is there.
 
 ## Commands
 
@@ -30,9 +31,26 @@ refuses to start, before any model call, when `model`, `generate_config.temperat
 which is what rule 3 below requires. Do not drive a real run with bare `inspect eval`
 and defaults. Exit codes: 0 success, 1 run failed, 2 config refused (no log written).
 If `bench` is not found, run `pip install -r requirements.txt` again. Copy
-`configs/run.yaml` for a new run; `docs/setup.md` documents the fields.
+`configs/run.yaml` for a new run; `docs/reference.md` documents the fields.
 
 Eval logs go to `logs/` (git-ignored).
+
+## Documentation rules
+
+Each fact has exactly one owning doc. Other places link to it and never copy it.
+
+| Owner | Holds |
+| --- | --- |
+| `README.md` | Overview, docs index, quick-start link, layout table, contributing, team. No run semantics, status or progress, or score numbers. |
+| `docs/setup.md` | Install and run walkthrough, including reproducing the reference run. |
+| `docs/reference.md` | Every CLI command and flag, run-config field, exit code and environment variable. |
+| `docs/baseline.md` | Baseline procedure and score numbers. |
+| other `docs/*.md` | Their own topic (for example `docs/irr_pilot.md`). |
+
+- A change that adds, renames or removes a CLI flag, config field or env var updates
+  `docs/reference.md` in the same PR. `tests/test_docs_reference.py` fails if it is missing.
+- A new doc is added to the README docs index in the same PR.
+- Verify a claim against the code before writing it in a doc.
 
 ## Where the requirements are
 
