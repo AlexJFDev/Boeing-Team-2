@@ -9,6 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from scapy.utils import rdpcap
 
 from bench.afdx import afdx_oracle as oracle
 from bench.afdx import afdx_synth as afdx
@@ -254,3 +255,67 @@ def test_zero_violation_coverage_includes_multi_vl_traces():
     for s in mb:
         assert len(s["vl_ids"]) == 4 and s["violations"] == 0 and s["anomalous_frames"] == 0
     assert sum(s["benign_oddity_frames"] for s in mb) > 0      # the look-alikes are really there
+
+
+# frame layout and source addressing (review findings F1 and F3)
+TAIL = {"A": 0x20, "B": 0x40}      # literal on purpose: interface ID 1 (A) or 2 (B), shifted left 5
+SRC_MAC_TAIL = 11                  # offset of that byte in the frame
+
+
+def frames_with_bytes(sid):
+    """(truth row, wire bytes) for every frame of a scenario, plus its config by VL."""
+    truth = _truth_json(sid)
+    raw = {f"{net}{pos}": bytes(pkt) for net in "AB"
+           for pos, pkt in enumerate(rdpcap(str(ROOT / truth["pcap"][net])))}
+    assert set(raw) == {f["id"] for f in truth["frames"]}
+    vls = {v["vl_id"]: v for v in truth["config"]["virtual_links"]}
+    return [(f, raw[f["id"]]) for f in truth["frames"]], vls
+
+
+@pytest.mark.parametrize("sid", IDS)
+def test_sn_is_an_ethernet_trailer_in_every_frame(sid):
+    frames, _ = frames_with_bytes(sid)
+    for row, raw in frames:
+        ip_end = 14 + int.from_bytes(raw[16:18], "big")
+        assert raw[ip_end:] == bytes([row["sn"]]), row["id"]         # 64+ byte payloads: no padding
+        assert int.from_bytes(raw[38:40], "big") == ip_end - 34
+        wire = afdx.parse_frame(raw)
+        assert (wire["vl_id"], wire["sn"]) == (row["vl_id"], row["sn"])
+
+
+@pytest.mark.parametrize("sid", IDS)
+def test_source_mac_matches_the_network_unless_spoofed(sid):
+    frames, vls = frames_with_bytes(sid)
+    for row, raw in frames:
+        assert raw[SRC_MAC_TAIL] == TAIL[row["network"]], row["id"]  # spoofed frames too
+        if row["vl_id"] in vls:
+            expected = bytes([2, 0, 0]) + vls[row["vl_id"]]["src_mac_user_id"].to_bytes(2, "big")
+            assert (raw[6:11] != expected) == ("spoofed_source" in row["labels"]), row["id"]
+
+
+@pytest.mark.parametrize("sid", [s["id"] for s in MANIFEST["scenarios"]
+                                 if {"bus_fault_corruption", "injected_payload"} & set(s["violations_by_kind"])])
+def test_altered_frames_differ_from_their_b_copy_only_where_allowed(sid):
+    """Corruption and injection touch app bytes only (injection also the recomputed checksum), never
+    the trailer, so the UDP checksum still covers every altered byte."""
+    frames, vls = frames_with_bytes(sid)
+    b_copy = {(f["vl_id"], f["sn"]): raw for f, raw in frames if f["network"] == "B"}
+    checked = 0
+    for row, raw in frames:
+        kinds = {"bus_fault_corruption", "injected_payload"} & set(row["labels"])
+        if not kinds:
+            continue
+        other = b_copy[(row["vl_id"], row["sn"])]
+        assert len(raw) == len(other)
+        changed = {i: raw[i] ^ other[i] for i in range(len(raw)) if raw[i] != other[i]}
+        app = set(range(42, 42 + vls[row["vl_id"]]["app_payload_bytes"]))
+        in_app, outside = set(changed) & app, set(changed) - app - {SRC_MAC_TAIL}
+        assert SRC_MAC_TAIL in changed, row["id"]
+        if kinds == {"bus_fault_corruption"}:
+            assert outside == set()
+            assert 1 <= sum(changed[i].bit_count() for i in in_app) <= 3
+        else:
+            assert outside <= {40, 41}                               # recomputed UDP checksum
+            assert 4 <= len(in_app) <= 8
+        checked += 1
+    assert checked

@@ -25,11 +25,11 @@ def example_config() -> dict:
         return {
             "vl_id": vl_id, "bag_ms": bag, "lmax_bytes": 1518, "skew_max_ms": 2 * bag,
             "src_ip": f"10.1.{vl_id >> 8}.{vl_id & 0xFF}", "src_mac_user_id": (0x0100 + vl_id) & 0xFFFF,
-            "interface_id": 0, "udp_src_port": 1 + (4000 + vl_id) % 60000, "udp_dst_port": 1 + (5000 + vl_id) % 60000,
+            "udp_src_port": 1 + (4000 + vl_id) % 60000, "udp_dst_port": 1 + (5000 + vl_id) % 60000,
             "app_payload_bytes": payload, "networks": nets, "initial_sn": sn,
         }
     return {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {"integrity_check": True, "resync_rule": "drop_with_resync"},
         "virtual_links": [
             vl(100, 16, 1, ["A", "B"], 64),
@@ -91,7 +91,13 @@ def test_sequence_numbers_increment_by_one_and_wrap_255_to_1(generated):
     assert per_stream[(256, "A")][:4] == [254, 255, 1, 2]   # the wrap, explicitly
 
 
-def test_networks_a_and_b_carry_identical_sn_and_bytes(generated):
+def assert_identical_except_source_mac(a: bytes, b: bytes) -> None:
+    assert a[:6] + a[12:] == b[:6] + b[12:]
+    assert a[6:11] == b[6:11]
+    assert (a[11], b[11]) == (0x20, 0x40)       # interface ID 1 (network A) and 2 (network B), << 5
+
+
+def test_networks_a_and_b_are_identical_except_the_source_mac(generated):
     cfg, records = generated
     seen = defaultdict(dict)
     for rec in records:
@@ -101,7 +107,7 @@ def test_networks_a_and_b_carry_identical_sn_and_bytes(generated):
         assert sorted(nets) == sorted(expected)
         if len(nets) == 2:
             assert nets["A"].sn == nets["B"].sn
-            assert bytes(nets["A"].packet) == bytes(nets["B"].packet)
+            assert_identical_except_source_mac(bytes(nets["A"].packet), bytes(nets["B"].packet))
 
 
 def test_frame_sizes_respect_ethernet_minimum_and_lmax(generated):
@@ -147,7 +153,7 @@ def test_builder_refuses_invalid_config():
 # golden frames (hand-computed)
 def golden_vl(**kw):
     vl = {"vl_id": 258, "bag_ms": 16, "lmax_bytes": 512, "skew_max_ms": 2, "src_ip": "10.1.2.3",
-          "src_mac_user_id": 0x1234, "interface_id": 1, "udp_src_port": 4660, "udp_dst_port": 5001,
+          "src_mac_user_id": 0x1234, "udp_src_port": 4660, "udp_dst_port": 5001,
           "app_payload_bytes": 64, "networks": ["A", "B"], "initial_sn": 1}
     vl.update(kw)
     return vl
@@ -155,9 +161,9 @@ def golden_vl(**kw):
 
 def test_golden_frame_header_bytes():
     """VL 258 = 0x0102 (asymmetric on purpose, so a byte swap changes the answer)."""
-    raw = bytes(afdx.build_frame(golden_vl(), 7))
+    raw = bytes(afdx.build_frame(golden_vl(), 7, "A"))
     assert raw[0:6].hex(":") == "03:00:00:00:01:02"       # constant 03:00:00:00 + VL ID big-endian
-    assert raw[6:12].hex(":") == "02:00:00:12:34:20"      # 02:00:00 + user id 0x1234 + (interface 1 << 5)
+    assert raw[6:12].hex(":") == "02:00:00:12:34:20"      # 02:00:00 + user id 0x1234 + (network A = 1 << 5)
     assert raw[12:14] == b"\x08\x00"                      # EtherType IPv4
     assert raw[26:30] == bytes([10, 1, 2, 3])             # IP source
     assert raw[30:34] == bytes([224, 224, 1, 2])          # IP destination 224.224.<VL hi>.<VL lo>
@@ -168,38 +174,40 @@ def test_golden_frame_header_bytes():
 
 
 def test_golden_frame_padding_keeps_sn_last_and_hits_minimum_size():
-    raw = bytes(afdx.build_frame(golden_vl(app_payload_bytes=0), 255))
+    raw = bytes(afdx.build_frame(golden_vl(app_payload_bytes=0), 255, "A"))
     assert len(raw) == 60                                 # padded up to the 64-byte minimum minus FCS
     assert raw[-1] == 255
     assert raw[42:-1] == b"\x00" * 17                     # 17 zero pad bytes before the SN
 
 
 def test_golden_frame_at_largest_legal_size():
-    raw = bytes(afdx.build_frame(golden_vl(lmax_bytes=1518, app_payload_bytes=1471), 1))
+    raw = bytes(afdx.build_frame(golden_vl(lmax_bytes=1518, app_payload_bytes=1471), 1, "A"))
     assert len(raw) + 4 == 1518
     assert raw[-1] == 1
 
 
 def test_golden_vl_id_extremes():
-    low = bytes(afdx.build_frame(golden_vl(vl_id=1), 1))
-    high = bytes(afdx.build_frame(golden_vl(vl_id=65535), 1))
+    low = bytes(afdx.build_frame(golden_vl(vl_id=1), 1, "A"))
+    high = bytes(afdx.build_frame(golden_vl(vl_id=65535), 1, "A"))
     assert low[0:6].hex(":") == "03:00:00:00:00:01" and low[30:34] == bytes([224, 224, 0, 1])
     assert high[0:6].hex(":") == "03:00:00:00:ff:ff" and high[30:34] == bytes([224, 224, 255, 255])
 
 
 # structure and independence
-def test_ip_and_udp_length_fields_match_frame_length(generated):
-    _, records = generated
+def test_ip_and_udp_length_fields_cover_only_the_app_payload(generated):
+    cfg, records = generated
+    app = {v["vl_id"]: v["app_payload_bytes"] for v in cfg["virtual_links"]}
     for rec in records:
         raw = bytes(rec.packet)
         eth = Ether(raw)
-        assert eth["IP"].len == len(raw) - 14
-        assert eth["UDP"].len == len(raw) - 34
+        assert eth["IP"].len == 28 + app[rec.vl_id]
+        assert eth["UDP"].len == 8 + app[rec.vl_id]
+        assert len(raw) == max(60, 14 + eth["IP"].len + 1)
         assert eth["IP"].ihl == 5 and eth["IP"].proto == 17
 
 
 def test_parse_frame_rejects_structurally_broken_frames():
-    good = bytes(afdx.build_frame(golden_vl(), 3))
+    good = bytes(afdx.build_frame(golden_vl(), 3, "A"))
     assert afdx.parse_frame(good)["sn"] == 3
 
     def patched(offset, value):
@@ -227,7 +235,7 @@ def test_ab_copies_are_independent_packet_objects():
     a = next(r for r in recs if r.vl_id == 100 and r.network == "A" and r.sn == 1)
     b = next(r for r in recs if r.vl_id == 100 and r.network == "B" and r.sn == 1)
     assert a.packet is not b.packet
-    assert bytes(a.packet) == bytes(b.packet)
+    assert_identical_except_source_mac(bytes(a.packet), bytes(b.packet))
     before = bytes(b.packet)
     a.packet["Raw"].load = b"\x00" * len(a.packet["Raw"].load)     # simulate an anomaly on A only
     assert bytes(b.packet) == before                                # B untouched
