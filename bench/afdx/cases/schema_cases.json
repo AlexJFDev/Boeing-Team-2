@@ -7,7 +7,7 @@
       "expect_path": null,
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -21,7 +21,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -40,7 +39,7 @@
       "expect_path": null,
       "note": "BAG 1..128 ms, powers of two",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -54,7 +53,6 @@
             "skew_max_ms": 0,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -72,7 +70,6 @@
             "skew_max_ms": 0,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -90,7 +87,6 @@
             "skew_max_ms": 0,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -108,7 +104,6 @@
             "skew_max_ms": 0,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -126,7 +121,6 @@
             "skew_max_ms": 0,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -144,7 +138,6 @@
             "skew_max_ms": 0,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -162,7 +155,6 @@
             "skew_max_ms": 0,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -180,7 +172,6 @@
             "skew_max_ms": 0,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -199,7 +190,7 @@
       "expect_path": null,
       "note": "SkewMax exactly 253 x BAG; payload exactly fills Lmax; SN starts at 255",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -213,7 +204,6 @@
             "skew_max_ms": 32384,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 1471,
@@ -230,7 +220,6 @@
             "skew_max_ms": 253,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 17,
@@ -249,7 +238,7 @@
       "expect_path": null,
       "note": "255 -> 1 wrap inside the first few frames",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -263,7 +252,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -282,7 +270,7 @@
       "expect_path": null,
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_without_resync"
@@ -296,7 +284,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -315,7 +302,7 @@
       "expect_path": null,
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -329,7 +316,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -347,7 +333,7 @@
       "expect_path": "virtual_links/0/bag_ms",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -361,7 +347,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -380,7 +365,7 @@
       "expect_path": "virtual_links/0/bag_ms",
       "note": "looks plausible, still wrong",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -394,7 +379,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -413,7 +397,7 @@
       "expect_path": "virtual_links/0/bag_ms",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -427,7 +411,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -446,7 +429,7 @@
       "expect_path": "virtual_links/0/bag_ms",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -460,7 +443,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -479,7 +461,7 @@
       "expect_path": "virtual_links/0/bag_ms",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -493,7 +475,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -512,7 +493,7 @@
       "expect_path": "virtual_links/0/bag_ms",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -526,7 +507,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -545,7 +525,7 @@
       "expect_path": "virtual_links/0/bag_ms",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -559,7 +539,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -578,7 +557,7 @@
       "expect_path": "virtual_links/0/skew_max_ms",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -592,7 +571,6 @@
             "skew_max_ms": 254,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -611,7 +589,7 @@
       "expect_path": "virtual_links/0/skew_max_ms",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -625,7 +603,6 @@
             "skew_max_ms": -1,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -644,7 +621,7 @@
       "expect_path": "virtual_links/0/vl_id",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -658,7 +635,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -677,7 +653,7 @@
       "expect_path": "virtual_links/0/vl_id",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -691,7 +667,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -710,7 +685,7 @@
       "expect_path": "virtual_links/0/vl_id",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -724,7 +699,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -743,7 +717,7 @@
       "expect_path": "virtual_links/1/vl_id",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -757,7 +731,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -775,7 +748,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -794,7 +766,7 @@
       "expect_path": "virtual_links/0/initial_sn",
       "note": "0 is reserved for reset",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -808,7 +780,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -827,7 +798,7 @@
       "expect_path": "virtual_links/0/initial_sn",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -841,7 +812,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -860,7 +830,7 @@
       "expect_path": "virtual_links/0/lmax_bytes",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -874,7 +844,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -893,7 +862,7 @@
       "expect_path": "virtual_links/0/lmax_bytes",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -907,7 +876,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -926,7 +894,7 @@
       "expect_path": "virtual_links/0/app_payload_bytes",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -940,7 +908,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 18,
@@ -959,7 +926,7 @@
       "expect_path": "virtual_links/0/app_payload_bytes",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -973,7 +940,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": -1,
@@ -992,7 +958,7 @@
       "expect_path": "virtual_links/0/networks",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -1006,7 +972,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -1022,7 +987,7 @@
       "expect_path": "virtual_links/0/networks/0",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -1036,7 +1001,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -1054,7 +1018,7 @@
       "expect_path": "virtual_links/0/networks",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -1068,7 +1032,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -1087,7 +1050,7 @@
       "expect_path": "virtual_links/0/udp_dst_port",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -1101,7 +1064,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 0,
             "app_payload_bytes": 64,
@@ -1120,7 +1082,7 @@
       "expect_path": "virtual_links/0/udp_src_port",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -1134,7 +1096,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 70000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -1148,12 +1109,12 @@
       }
     },
     {
-      "name": "interface_id_4bit",
+      "name": "interface_id_removed",
       "expect_valid": false,
-      "expect_path": "virtual_links/0/interface_id",
-      "note": "",
+      "expect_path": "virtual_links/0",
+      "note": "schema 2.0 derives it from the network",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -1167,7 +1128,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 8,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -1175,7 +1135,8 @@
               "A",
               "B"
             ],
-            "initial_sn": 1
+            "initial_sn": 1,
+            "interface_id": 1
           }
         ]
       }
@@ -1186,7 +1147,7 @@
       "expect_path": "virtual_links/0/src_ip",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -1200,7 +1161,6 @@
             "skew_max_ms": 2,
             "src_ip": "192.168.1.1",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -1219,7 +1179,7 @@
       "expect_path": "virtual_links/0/src_ip",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -1233,7 +1193,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.300",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -1252,7 +1211,7 @@
       "expect_path": "virtual_links/0",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -1265,7 +1224,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -1284,7 +1242,7 @@
       "expect_path": "virtual_links/0",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -1298,7 +1256,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -1318,7 +1275,7 @@
       "expect_path": "virtual_links",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -1332,7 +1289,7 @@
       "expect_path": "redundancy/resync_rule",
       "note": "",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "ignore"
@@ -1346,7 +1303,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -1365,7 +1321,7 @@
       "expect_path": "redundancy",
       "note": "tasks must state the resync rule (catalogue C1)",
       "config": {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": {
           "integrity_check": true
         },
@@ -1378,7 +1334,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,
@@ -1397,7 +1352,7 @@
       "expect_path": "schema_version",
       "note": "",
       "config": {
-        "schema_version": "2.0",
+        "schema_version": "1.0",
         "redundancy": {
           "integrity_check": true,
           "resync_rule": "drop_with_resync"
@@ -1411,7 +1366,6 @@
             "skew_max_ms": 2,
             "src_ip": "10.1.2.3",
             "src_mac_user_id": 4660,
-            "interface_id": 1,
             "udp_src_port": 5000,
             "udp_dst_port": 5001,
             "app_payload_bytes": 64,

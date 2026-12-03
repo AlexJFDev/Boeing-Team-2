@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.org/aerospace-bench/afdx_config.schema.json",
   "title": "ARINC 664 Part 7 (AFDX) synthetic traffic configuration",
-  "description": "Structural rules for virtual links, frame fields and the redundancy premise. Cross-field rules (SkewMax <= 253 x BAG, unique VL IDs, payload fits Lmax) live in afdx_synth.validate_config because JSON Schema cannot express them. Sources are secondary (Abaco AFDX tutorial, UEI ARINC 664 manual); record this in the task docs.",
+  "description": "Structural rules for virtual links, frame fields and the redundancy premise. Cross-field rules (SkewMax <= 253 x BAG, unique VL IDs, payload fits Lmax) live in afdx_synth.validate_config because JSON Schema cannot express them. Sources are secondary (UEI DNx-ARINC-664 manual; Molina et al. 2020), not the ARINC 664 Part 7 text; record this in the task docs.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "redundancy", "virtual_links"],
   "properties": {
-    "schema_version": { "const": "1.0" },
+    "schema_version": { "const": "2.0" },
     "redundancy": {
       "description": "Receiver-side premise. Tasks MUST state the resync rule: the same frames give different accept/drop sets under the two rules (catalogue C1).",
       "type": "object",
@@ -30,7 +30,7 @@
       "additionalProperties": false,
       "required": [
         "vl_id", "bag_ms", "lmax_bytes", "skew_max_ms", "src_ip",
-        "src_mac_user_id", "interface_id", "udp_src_port", "udp_dst_port",
+        "src_mac_user_id", "udp_src_port", "udp_dst_port",
         "app_payload_bytes", "networks", "initial_sn"
       ],
       "properties": {
@@ -58,14 +58,13 @@
           "pattern": "^10\\.(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$"
         },
         "src_mac_user_id": {
-          "description": "16-bit user-defined field of the source MAC (02:00:00:<user id>:<interface id << 5>).",
+          "description": "16-bit user-defined field of the source MAC (02:00:00:<user id>:<interface id << 5>). The interface ID is derived, not configured: 1 on network A, 2 on network B.",
           "type": "integer", "minimum": 0, "maximum": 65535
         },
-        "interface_id": { "description": "3-bit interface ID in the source MAC.", "type": "integer", "minimum": 0, "maximum": 7 },
         "udp_src_port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "udp_dst_port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "app_payload_bytes": {
-          "description": "Application bytes before padding and the 1-byte sequence number. Upper bound depends on lmax_bytes (cross-field rule).",
+          "description": "Application bytes (the UDP payload). Padding and the 1-byte sequence number follow the IP datagram. Upper bound depends on lmax_bytes (cross-field rule).",
           "type": "integer", "minimum": 0, "maximum": 1471
         },
         "networks": {

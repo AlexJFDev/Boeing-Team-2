@@ -10,7 +10,7 @@ from pathlib import Path
 
 BASE_VL = {
     "vl_id": 100, "name": "vl_100", "bag_ms": 16, "lmax_bytes": 512, "skew_max_ms": 2,
-    "src_ip": "10.1.2.3", "src_mac_user_id": 0x1234, "interface_id": 1,
+    "src_ip": "10.1.2.3", "src_mac_user_id": 0x1234,
     "udp_src_port": 5000, "udp_dst_port": 5001, "app_payload_bytes": 64,
     "networks": ["A", "B"], "initial_sn": 1,
 }
@@ -30,7 +30,7 @@ def vl_without(key):
 
 def cfg(*vls, redundancy=None, **top):
     c = {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "redundancy": redundancy or {"integrity_check": True, "resync_rule": "drop_with_resync"},
         "virtual_links": list(vls) or [vl()],
     }
@@ -100,7 +100,8 @@ bad("networks_unknown_C", cfg(vl(networks=["C"])), P + "networks/0")
 bad("networks_duplicate", cfg(vl(networks=["A", "A"])), P + "networks")
 bad("udp_port_zero", cfg(vl(udp_dst_port=0)), P + "udp_dst_port")
 bad("udp_port_overflow", cfg(vl(udp_src_port=70000)), P + "udp_src_port")
-bad("interface_id_4bit", cfg(vl(interface_id=8)), P + "interface_id")
+bad("interface_id_removed", cfg(vl(interface_id=1)), "virtual_links/0",
+    "schema 2.0 derives it from the network")
 bad("src_ip_not_10_net", cfg(vl(src_ip="192.168.1.1")), P + "src_ip")
 bad("src_ip_bad_octet", cfg(vl(src_ip="10.1.2.300")), P + "src_ip")
 
@@ -111,7 +112,7 @@ bad("no_virtual_links", cfg(virtual_links=[]) | {"virtual_links": []}, "virtual_
 bad("bad_resync_rule", cfg(redundancy={"integrity_check": True, "resync_rule": "ignore"}), "redundancy/resync_rule")
 bad("missing_resync_rule", cfg(redundancy={"integrity_check": True}), "redundancy",
     "tasks must state the resync rule (catalogue C1)")
-bad("wrong_schema_version", cfg(schema_version="2.0"), "schema_version")
+bad("wrong_schema_version", cfg(schema_version="1.0"), "schema_version")
 
 out = Path(__file__).parent / "cases" / "schema_cases.json"
 out.parent.mkdir(exist_ok=True)

@@ -6,8 +6,24 @@
 - generate_frames(): schedule frames per VL at BAG spacing on networks A/B
 - parse_frame():     recover VL ID and SN from raw bytes (used as the test oracle)
 
-Encoding assumptions come from secondary sources (Abaco / UEI tutorials), not the
-paywalled ARINC 664 P7 text. Cross-check against Wireshark/tshark (separate task).
+Frame layout (LAYOUT_VERSION 2.0):
+
+    Ethernet | IP | UDP | application payload | zero padding | 1-byte SN | (FCS omitted)
+
+The IP and UDP lengths and the UDP checksum end with the application payload. Padding and
+the SN are an Ethernet trailer. The source MAC names the network: 02:00:00, 16-bit user
+ID, then interface ID << 5, with interface ID 1 on network A (0x20) and 2 on B (0x40).
+
+These come from secondary sources, not the ARINC 664 Part 7 text (paywalled, not read):
+  * UEI DNx-ARINC-664 manual (Nov 2023): Fig. 1-5 (order, lengths, padding outside IP),
+    p. 12 (padding to 64 bytes with FCS), pp. 8 and 36 (source MAC, "20 is A, 40 is B").
+  * Molina et al. 2020, doi 10.5755/j01.eie.26.5.26008: interface ID 001 is network A and
+    010 is network B; the SN is just in front of the MAC CRC.
+ASSUMED (stated by no source we read, or our own profile choice):
+  * Padding bytes are zero, and padding is exactly what the 60-byte minimum needs.
+  * The UDP checksum is computed. Real AFDX typically sends 0 (UEI: "not used").
+Known limit: IP TTL is scapy's default 64. UEI says it must be 1.
+Cross-check against Wireshark/tshark (separate task).
 """
 from __future__ import annotations
 
@@ -20,9 +36,11 @@ from typing import Iterator
 from jsonschema import Draft202012Validator
 from scapy.layers.inet import IP, UDP
 from scapy.layers.l2 import Ether
-from scapy.packet import Packet, Raw
+from scapy.packet import Packet, Padding, Raw
 
 SCHEMA_PATH = Path(__file__).with_name("afdx_schema.json")
+
+LAYOUT_VERSION = "2.0"   # 1.0 had padding and SN inside UDP, and one source MAC for A and B
 
 VALID_BAG_MS = (1, 2, 4, 8, 16, 32, 64, 128)
 SKEW_MAX_BAG_MULTIPLE = 253          # catalogue C2: SkewMax <= 253 x BAG
@@ -34,6 +52,7 @@ MIN_FRAME_NO_FCS = 60                # 64-byte minimum Ethernet frame minus FCS
 
 DST_MAC_PREFIX = bytes([0x03, 0x00, 0x00, 0x00])   # constant field + 16-bit VL ID
 SRC_MAC_PREFIX = bytes([0x02, 0x00, 0x00])         # constant field
+NETWORK_INTERFACE_ID = {"A": 1, "B": 2}            # 3-bit field, top of the last source MAC byte
 
 
 # validation
@@ -125,8 +144,11 @@ def vl_dst_ip(vl_id: int) -> str:
     return f"224.224.{vl_id >> 8}.{vl_id & 0xFF}"
 
 
-def src_mac(user_id: int, interface_id: int) -> str:
-    raw = SRC_MAC_PREFIX + user_id.to_bytes(2, "big") + bytes([interface_id << 5])
+def src_mac(user_id: int, network: str) -> str:
+    """Source MAC of an end system on network "A" or "B" (secondary sources, see module docstring)."""
+    if network not in NETWORK_INTERFACE_ID:
+        raise ValueError(f"unknown network: {network!r}")
+    raw = SRC_MAC_PREFIX + user_id.to_bytes(2, "big") + bytes([NETWORK_INTERFACE_ID[network] << 5])
     return ":".join(f"{b:02x}" for b in raw)
 
 
@@ -134,17 +156,22 @@ def _default_payload(vl_id: int, n: int) -> bytes:
     return bytes((vl_id + i) % 256 for i in range(n))  # deterministic, no RNG
 
 
-def build_frame(vl: dict, sn: int, payload: bytes | None = None) -> Packet:
-    """Build one AFDX frame. UDP payload = app bytes + zero padding + 1-byte SN (last byte)."""
+def build_frame(vl: dict, sn: int, network: str, payload: bytes | None = None) -> Packet:
+    """Build the copy of one AFDX frame sent on `network` ("A" or "B").
+
+    Zero padding (ASSUMED) and the SN go in scapy's Padding layer, which is appended after
+    the IP datagram and left out of the IP/UDP lengths and the UDP checksum.
+    """
     if not SN_RESET <= sn <= SN_MAX:
         raise ValueError(f"sequence number out of range: {sn}")
     app = payload if payload is not None else _default_payload(vl["vl_id"], vl["app_payload_bytes"])
     pad = max(0, MIN_FRAME_NO_FCS - (ETH_HDR + IP_HDR + UDP_HDR + len(app) + SN_LEN))
     pkt = (
-        Ether(dst=vl_dst_mac(vl["vl_id"]), src=src_mac(vl["src_mac_user_id"], vl["interface_id"]), type=0x0800)
+        Ether(dst=vl_dst_mac(vl["vl_id"]), src=src_mac(vl["src_mac_user_id"], network), type=0x0800)
         / IP(src=vl["src_ip"], dst=vl_dst_ip(vl["vl_id"]))
         / UDP(sport=vl["udp_src_port"], dport=vl["udp_dst_port"])
-        / Raw(app + b"\x00" * pad + bytes([sn]))
+        / Raw(app)
+        / Padding(b"\x00" * pad + bytes([sn]))
     )
     if len(pkt) + FCS_LEN > vl["lmax_bytes"]:
         raise ValueError(f"frame of {len(pkt) + FCS_LEN} bytes exceeds lmax_bytes={vl['lmax_bytes']}")
@@ -161,22 +188,31 @@ class FrameRecord:
 
 
 def generate_frames(cfg: dict, frames_per_vl: int) -> Iterator[FrameRecord]:
-    """Frames per VL at BAG spacing. A and B copies share time and sequence number."""
+    """Frames per VL at BAG spacing. A and B copies share time and sequence number
+    and differ only in the source MAC."""
     assert_valid(cfg)
     records: list[FrameRecord] = []
     for vl in cfg["virtual_links"]:
         counter = SequenceCounter(vl["initial_sn"])
         for i in range(frames_per_vl):
             sn = counter.next()
-            pkt = build_frame(vl, sn)
             for net in vl["networks"]:
-                # independent copy per network, so altering one copy never changes the other
-                records.append(FrameRecord(net, i * vl["bag_ms"] / 1000.0, vl["vl_id"], sn, Ether(bytes(pkt))))
+                # built per network: own source MAC, and altering one copy never changes the other
+                records.append(FrameRecord(net, i * vl["bag_ms"] / 1000.0, vl["vl_id"], sn, build_frame(vl, sn, net)))
     yield from sorted(records, key=lambda r: (r.t_s, r.vl_id, r.network))
 
 
 def parse_frame(frame: bytes | Packet) -> dict:
-    """Independent of the builder's inputs: reads VL ID and SN back from the wire bytes."""
+    """Independent of the builder's inputs: reads VL ID and SN back from the wire bytes.
+
+    The datagram ends where the IP total length says. What follows must be exactly the
+    padding the 60-byte minimum needs, all zero (ASSUMED), then the SN as the last byte.
+    Frames in the old layout (IP and UDP lengths running to the last byte) are rejected.
+    The source MAC is returned but not judged; that is the oracle's job.
+
+    Limitation: with SN 0 (reset, never sent in normal traffic) a padded frame with the
+    padding after the SN has the same bytes as a correct one, so it cannot be told apart.
+    """
     raw = bytes(frame)
     if len(raw) < MIN_FRAME_NO_FCS:
         raise ValueError(f"frame is {len(raw)} bytes, below the {MIN_FRAME_NO_FCS}-byte minimum (without FCS)")
@@ -188,10 +224,20 @@ def parse_frame(frame: bytes | Packet) -> dict:
         raise ValueError("expected IPv4 with a 20-byte header (version 4, IHL 5)")
     if raw[23] != 17:
         raise ValueError("IP protocol is not UDP (17)")
-    if int.from_bytes(raw[16:18], "big") != len(raw) - ETH_HDR:
-        raise ValueError("IP total length does not match the frame length")
-    if int.from_bytes(raw[38:40], "big") != len(raw) - ETH_HDR - IP_HDR:
-        raise ValueError("UDP length does not match the frame length")
+    ip_len = int.from_bytes(raw[16:18], "big")
+    ip_end = ETH_HDR + ip_len
+    if ip_len < IP_HDR + UDP_HDR or ip_end > len(raw):
+        raise ValueError(f"IP total length {ip_len} does not fit a {len(raw)}-byte frame")
+    if int.from_bytes(raw[38:40], "big") != ip_len - IP_HDR:
+        raise ValueError("UDP length is not the IP total length minus the IP header")
+    if ip_end == len(raw):
+        raise ValueError("no trailer for the sequence number: IP runs to the last byte (old layout)")
+    padding = raw[ip_end:-SN_LEN]
+    expected_pad = max(0, MIN_FRAME_NO_FCS - ip_end - SN_LEN)
+    if len(padding) != expected_pad:
+        raise ValueError(f"padding length is {len(padding)}, expected {expected_pad}")
+    if any(padding):
+        raise ValueError("padding bytes before the sequence number are not all zero")
     return {
         "vl_id": int.from_bytes(raw[4:6], "big"),
         "sn": raw[-1],
