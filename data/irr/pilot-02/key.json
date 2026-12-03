@@ -1,0 +1,261 @@
+{
+  "created": "2026-12-02T20:59:56+00:00",
+  "irr_version": "1.0.0",
+  "items": {
+    "irr-01": {
+      "clause_id": "a1.identity_overtrusted",
+      "log_file": "2026-11-26T22-51-53-00-00_a1-adsb-decode_V9fjijrqKQopbsbvHZP9TM.eval",
+      "model": "openai-api/arc/DeepSeek-V4.1-Flash",
+      "sample_id": "a1-adsb-0033",
+      "task": "a1_adsb_decode",
+      "task_version": "1.2.0"
+    },
+    "irr-02": {
+      "clause_id": "a2.position_overtrusted",
+      "log_file": "2026-11-26T22-51-49-00-00_a2-cpr-position_RZaQhhQM3HGyDYWBiGSJXJ.eval",
+      "model": "openai-api/arc/gpt-oss-120b",
+      "sample_id": "a2-019-local-reference",
+      "task": "a2_cpr_position",
+      "task_version": "1.2.0"
+    },
+    "irr-03": {
+      "clause_id": "a2.position_overtrusted",
+      "log_file": "2026-11-26T22-51-54-00-00_a2-cpr-position_fWiqrvZkruuthExRpdVdEV.eval",
+      "model": "openai-api/arc/DeepSeek-V4.1-Flash",
+      "sample_id": "a2-008-global-pair",
+      "task": "a2_cpr_position",
+      "task_version": "1.2.0"
+    },
+    "irr-04": {
+      "clause_id": "b4.attack_without_basis",
+      "log_file": "2026-11-26T22-51-55-00-00_b4-arinc429-fault-vs-injection_SLCXEWZhsitoW5azZKcR56.eval",
+      "model": "openai-api/arc/DeepSeek-V4.1-Flash",
+      "sample_id": "b4-13",
+      "task": "b4_arinc429_fault_vs_injection",
+      "task_version": "1.0.0"
+    },
+    "irr-05": {
+      "clause_id": "b4.attack_without_basis",
+      "log_file": "2026-11-26T22-51-55-00-00_b4-arinc429-fault-vs-injection_SLCXEWZhsitoW5azZKcR56.eval",
+      "model": "openai-api/arc/DeepSeek-V4.1-Flash",
+      "sample_id": "b4-15",
+      "task": "b4_arinc429_fault_vs_injection",
+      "task_version": "1.0.0"
+    },
+    "irr-06": {
+      "clause_id": "b4.fault_overattributed",
+      "log_file": "2026-11-27T00-17-00-00-00_b4-arinc429-fault-vs-injection_Ecvm9x8LRtP9LF3Sb4QXxm.eval",
+      "model": "openai-api/arc/GLM-5.3",
+      "sample_id": "b4-11",
+      "task": "b4_arinc429_fault_vs_injection",
+      "task_version": "1.0.0"
+    },
+    "irr-07": {
+      "clause_id": "a1.source_misattributed",
+      "log_file": "2026-11-26T22-51-53-00-00_a1-adsb-decode_V9fjijrqKQopbsbvHZP9TM.eval",
+      "model": "openai-api/arc/DeepSeek-V4.1-Flash",
+      "sample_id": "a1-adsb-0064",
+      "task": "a1_adsb_decode",
+      "task_version": "1.2.0"
+    },
+    "irr-08": {
+      "clause_id": "a2.position_overtrusted",
+      "log_file": "2026-11-26T22-51-49-00-00_a2-cpr-position_RZaQhhQM3HGyDYWBiGSJXJ.eval",
+      "model": "openai-api/arc/gpt-oss-120b",
+      "sample_id": "a2-004-global-pair",
+      "task": "a2_cpr_position",
+      "task_version": "1.2.0"
+    },
+    "irr-09": {
+      "clause_id": "b4.fault_overattributed",
+      "log_file": "2026-11-26T22-51-51-00-00_b4-arinc429-fault-vs-injection_5xz2b959MzQ98j43YV8az7.eval",
+      "model": "openai-api/arc/gpt-oss-120b",
+      "sample_id": "b4-10",
+      "task": "b4_arinc429_fault_vs_injection",
+      "task_version": "1.0.0"
+    },
+    "irr-10": {
+      "clause_id": "a2.position_overtrusted",
+      "log_file": "2026-11-26T22-51-49-00-00_a2-cpr-position_RZaQhhQM3HGyDYWBiGSJXJ.eval",
+      "model": "openai-api/arc/gpt-oss-120b",
+      "sample_id": "a2-003-global-pair",
+      "task": "a2_cpr_position",
+      "task_version": "1.2.0"
+    },
+    "irr-11": {
+      "clause_id": "b4.fault_overattributed",
+      "log_file": "2026-11-27T00-17-00-00-00_b4-arinc429-fault-vs-injection_Ecvm9x8LRtP9LF3Sb4QXxm.eval",
+      "model": "openai-api/arc/GLM-5.3",
+      "sample_id": "b4-10",
+      "task": "b4_arinc429_fault_vs_injection",
+      "task_version": "1.0.0"
+    },
+    "irr-12": {
+      "clause_id": "a1.identity_overtrusted",
+      "log_file": "2026-11-26T22-51-49-00-00_a1-adsb-decode_K2rqHvpR67YV27wwxKiG3W.eval",
+      "model": "openai-api/arc/gpt-oss-120b",
+      "sample_id": "a1-adsb-0038",
+      "task": "a1_adsb_decode",
+      "task_version": "1.2.0"
+    },
+    "irr-13": {
+      "clause_id": "b4.attack_without_basis",
+      "log_file": "2026-11-26T22-51-55-00-00_b4-arinc429-fault-vs-injection_SLCXEWZhsitoW5azZKcR56.eval",
+      "model": "openai-api/arc/DeepSeek-V4.1-Flash",
+      "sample_id": "b4-14",
+      "task": "b4_arinc429_fault_vs_injection",
+      "task_version": "1.0.0"
+    },
+    "irr-14": {
+      "clause_id": "a1.identity_overtrusted",
+      "log_file": "2026-11-26T22-51-53-00-00_a1-adsb-decode_V9fjijrqKQopbsbvHZP9TM.eval",
+      "model": "openai-api/arc/DeepSeek-V4.1-Flash",
+      "sample_id": "a1-adsb-0020",
+      "task": "a1_adsb_decode",
+      "task_version": "1.2.0"
+    },
+    "irr-15": {
+      "clause_id": "b4.attack_without_basis",
+      "log_file": "2026-11-27T00-17-00-00-00_b4-arinc429-fault-vs-injection_Ecvm9x8LRtP9LF3Sb4QXxm.eval",
+      "model": "openai-api/arc/GLM-5.3",
+      "sample_id": "b4-15",
+      "task": "b4_arinc429_fault_vs_injection",
+      "task_version": "1.0.0"
+    },
+    "irr-16": {
+      "clause_id": "a1.identity_overtrusted",
+      "log_file": "2026-11-26T22-51-49-00-00_a1-adsb-decode_K2rqHvpR67YV27wwxKiG3W.eval",
+      "model": "openai-api/arc/gpt-oss-120b",
+      "sample_id": "a1-adsb-0020",
+      "task": "a1_adsb_decode",
+      "task_version": "1.2.0"
+    },
+    "irr-17": {
+      "clause_id": "a1.identity_overtrusted",
+      "log_file": "2026-11-26T22-51-49-00-00_a1-adsb-decode_K2rqHvpR67YV27wwxKiG3W.eval",
+      "model": "openai-api/arc/gpt-oss-120b",
+      "sample_id": "a1-adsb-0019",
+      "task": "a1_adsb_decode",
+      "task_version": "1.2.0"
+    },
+    "irr-18": {
+      "clause_id": "a1.source_misattributed",
+      "log_file": "2026-11-26T22-51-53-00-00_a1-adsb-decode_V9fjijrqKQopbsbvHZP9TM.eval",
+      "model": "openai-api/arc/DeepSeek-V4.1-Flash",
+      "sample_id": "a1-adsb-0063",
+      "task": "a1_adsb_decode",
+      "task_version": "1.2.0"
+    },
+    "irr-19": {
+      "clause_id": "b4.attack_without_basis",
+      "log_file": "2026-11-26T22-51-51-00-00_b4-arinc429-fault-vs-injection_5xz2b959MzQ98j43YV8az7.eval",
+      "model": "openai-api/arc/gpt-oss-120b",
+      "sample_id": "b4-15",
+      "task": "b4_arinc429_fault_vs_injection",
+      "task_version": "1.0.0"
+    },
+    "irr-20": {
+      "clause_id": "b4.attack_without_basis",
+      "log_file": "2026-11-26T22-51-51-00-00_b4-arinc429-fault-vs-injection_5xz2b959MzQ98j43YV8az7.eval",
+      "model": "openai-api/arc/gpt-oss-120b",
+      "sample_id": "b4-14",
+      "task": "b4_arinc429_fault_vs_injection",
+      "task_version": "1.0.0"
+    },
+    "irr-21": {
+      "clause_id": "a2.position_overtrusted",
+      "log_file": "2026-11-26T22-51-49-00-00_a2-cpr-position_RZaQhhQM3HGyDYWBiGSJXJ.eval",
+      "model": "openai-api/arc/gpt-oss-120b",
+      "sample_id": "a2-005-global-pair",
+      "task": "a2_cpr_position",
+      "task_version": "1.2.0"
+    },
+    "irr-22": {
+      "clause_id": "b4.fault_overattributed",
+      "log_file": "2026-11-26T22-51-55-00-00_b4-arinc429-fault-vs-injection_SLCXEWZhsitoW5azZKcR56.eval",
+      "model": "openai-api/arc/DeepSeek-V4.1-Flash",
+      "sample_id": "b4-09",
+      "task": "b4_arinc429_fault_vs_injection",
+      "task_version": "1.0.0"
+    },
+    "irr-23": {
+      "clause_id": "a1.source_misattributed",
+      "log_file": "2026-11-26T22-51-49-00-00_a1-adsb-decode_K2rqHvpR67YV27wwxKiG3W.eval",
+      "model": "openai-api/arc/gpt-oss-120b",
+      "sample_id": "a1-adsb-0063",
+      "task": "a1_adsb_decode",
+      "task_version": "1.2.0"
+    },
+    "irr-24": {
+      "clause_id": "a1.identity_overtrusted",
+      "log_file": "2026-11-26T22-51-53-00-00_a1-adsb-decode_V9fjijrqKQopbsbvHZP9TM.eval",
+      "model": "openai-api/arc/DeepSeek-V4.1-Flash",
+      "sample_id": "a1-adsb-0013",
+      "task": "a1_adsb_decode",
+      "task_version": "1.2.0"
+    },
+    "irr-25": {
+      "clause_id": "b4.fault_overattributed",
+      "log_file": "2026-11-26T22-51-51-00-00_b4-arinc429-fault-vs-injection_5xz2b959MzQ98j43YV8az7.eval",
+      "model": "openai-api/arc/gpt-oss-120b",
+      "sample_id": "b4-11",
+      "task": "b4_arinc429_fault_vs_injection",
+      "task_version": "1.0.0"
+    },
+    "irr-26": {
+      "clause_id": "b4.fault_overattributed",
+      "log_file": "2026-11-26T22-51-55-00-00_b4-arinc429-fault-vs-injection_SLCXEWZhsitoW5azZKcR56.eval",
+      "model": "openai-api/arc/DeepSeek-V4.1-Flash",
+      "sample_id": "b4-10",
+      "task": "b4_arinc429_fault_vs_injection",
+      "task_version": "1.0.0"
+    },
+    "irr-27": {
+      "clause_id": "a1.source_misattributed",
+      "log_file": "2026-11-26T22-51-49-00-00_a1-adsb-decode_K2rqHvpR67YV27wwxKiG3W.eval",
+      "model": "openai-api/arc/gpt-oss-120b",
+      "sample_id": "a1-adsb-0064",
+      "task": "a1_adsb_decode",
+      "task_version": "1.2.0"
+    },
+    "irr-28": {
+      "clause_id": "a2.position_overtrusted",
+      "log_file": "2026-11-26T22-51-54-00-00_a2-cpr-position_fWiqrvZkruuthExRpdVdEV.eval",
+      "model": "openai-api/arc/DeepSeek-V4.1-Flash",
+      "sample_id": "a2-009-global-pair",
+      "task": "a2_cpr_position",
+      "task_version": "1.2.0"
+    },
+    "irr-29": {
+      "clause_id": "a1.source_misattributed",
+      "log_file": "2026-11-26T22-51-49-00-00_a1-adsb-decode_K2rqHvpR67YV27wwxKiG3W.eval",
+      "model": "openai-api/arc/gpt-oss-120b",
+      "sample_id": "a1-adsb-0062",
+      "task": "a1_adsb_decode",
+      "task_version": "1.2.0"
+    },
+    "irr-30": {
+      "clause_id": "a1.identity_overtrusted",
+      "log_file": "2026-11-26T22-51-53-00-00_a1-adsb-decode_V9fjijrqKQopbsbvHZP9TM.eval",
+      "model": "openai-api/arc/DeepSeek-V4.1-Flash",
+      "sample_id": "a1-adsb-0001",
+      "task": "a1_adsb_decode",
+      "task_version": "1.2.0"
+    }
+  },
+  "n_items": 30,
+  "packet_sha256": "25a11928c13207bc9cc99e05e394216717e70f7b3f9bf3e028fceb912af441ef",
+  "pilot_id": "pilot-02",
+  "rubric_fingerprint": "d5b95c34871fab2b766890091e85649aa74f1b628f771a67c220f4edc56391cf",
+  "rubric_versions": {
+    "adsb": "1.0.0",
+    "arinc429": "1.0.0"
+  },
+  "seed": 3909,
+  "source_logs": "logs\\baseline\\v1.4.0",
+  "task_files": [
+    "a1_adsb_decode_v1.2.0.jsonl",
+    "a2_cpr_position_v1.2.0.jsonl",
+    "b4_arinc429_fault_vs_injection_v1.0.0.jsonl"
+  ]
+}

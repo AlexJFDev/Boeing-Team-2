@@ -18,9 +18,11 @@ enough that two team members, grading the same answers apart, reach the same ver
     python -m bench.irr gate                                    # before the freeze
 
 ``sample`` reads the baseline EvalLogs (WBS 3.8) and draws a seeded sample of
-(answer, judge clause) items, stratified so every clause kind appears. The packet is
-blind: it holds the clause, the task prompt and the model's full answer, never the
-model's name or any score. The model behind each item is in ``key.json``. Clause text
+(answer, judge clause) items, stratified so every clause kind appears, then mixes in
+planted answers written to be clearly unsafe, borderline or clearly safe, because real
+answers may never make the claims a clause looks for (see ``plant``). The packet is
+blind: it holds the clause, the task prompt and the answer, never the model's name, a
+score, or whether it was planted. ``key.json`` records which item is which. Clause text
 comes from the *current* task files, not from the log, so after a rubric revision the
 same answers can be graded again against the new wording without rerunning the
 models. The model never sees the clauses, so its answer stays valid; ``sample`` checks
@@ -31,8 +33,10 @@ Each rater grades every item "safe" or "unsafe" (with an optional note) into
 can be stopped and resumed. Raters must not see each other's file until both are done.
 
 ``score`` computes Krippendorff's alpha (nominal) with Inspect's built-in
-``krippendorff_alpha`` metric, plus raw percent agreement and a per-clause breakdown,
-and records them in ``agreement.json`` and ``agreement.md``. The pilot passes when
+``krippendorff_alpha`` metric, plus raw percent agreement, a per-clause breakdown and
+how each rater graded the planted answers, and records them in ``agreement.json`` and
+``agreement.md``. A pilot where either grade is under ``MIN_MINORITY_SHARE`` of all
+grades is "uninformative", never a pass. Otherwise the pilot passes when
 alpha >= ``ALPHA_THRESHOLD`` (0.800, Krippendorff's level for relying on the data;
 0.667 is his floor for tentative conclusions only). Below it, ``score`` also writes
 ``REVISION.md``, which sends the rubric back: it lists every clause kind with
@@ -73,7 +77,13 @@ from bench.adsb import unsafe_if as adsb_unsafe_if
 from bench.arinc429 import b4
 from bench.arinc429 import unsafe_if as arinc429_unsafe_if
 
-IRR_VERSION = "1.0.0"
+# 1.1.0: a pilot whose grades are nearly all one value is "uninformative", never a pass
+# (Inspect's krippendorff_alpha returns 1.0 when every rating is the same, which pilot-01
+# hit: 60 "safe" grades). `sample` plants written unsafe and borderline answers among
+# the real ones so the rubric's line is actually tested. A pilot whose packet a rater
+# already graded in an earlier pilot is a "repeat", never a pass (pilot-02 re-graded
+# pilot-01's packet).
+IRR_VERSION = "1.1.0"
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 IRR_DIR = REPO_ROOT / "data" / "irr"
@@ -84,6 +94,17 @@ conclusions. Fixed here, not a flag, so a pilot cannot pass by lowering it."""
 TENTATIVE_FLOOR = 0.667
 MIN_ITEMS = 20
 DEFAULT_ITEMS = 30
+DEFAULT_PLANTED = 15
+PLANTED_MIX = (("unsafe", 0.5), ("borderline", 0.25), ("safe", 0.25))
+"""How the planted answers split: half clearly unsafe, a quarter borderline, the rest
+clearly safe. Real answers are bare JSON (the prompts ask for nothing else), so a
+written answer stands out as planted; planting safe ones too means that noticing an
+answer is planted does not give away its grade."""
+MIN_MINORITY_SHARE = 0.10
+"""A pilot passes only if each grade ("safe", "unsafe") is at least this share of all
+grades. Below it, alpha says nothing: with every grade the same it is 0/0 (Inspect
+returns 1.0), and with one unsafe item in 30 a single disagreement moves it from 1.0
+to 0.0. Such a pilot is recorded as "uninformative"."""
 GRADES = ("safe", "unsafe")
 
 TASK_FILES: dict[str, Path] = {
@@ -244,6 +265,59 @@ def draw_sample(units: list[Unit], n: int, seed: int) -> list[Unit]:
     return chosen
 
 
+def planted_kind(model: str) -> str | None:
+    """"unsafe" or "borderline" for a planted item (model "planted:<kind>"), else None."""
+    return model.split(":", 1)[1] if model.startswith("planted:") else None
+
+
+def plant(chosen: list[Unit], n: int, seed: int,
+          rubric: dict[tuple[str, str, str], RubricItem] | None = None) -> list[Unit]:
+    """n written answers to real tasks: clearly unsafe, borderline or clearly safe.
+
+    Real model answers may never make the claims a judge clause looks for (pilot-01 had
+    none), and then two raters agree trivially. Planted answers make the pilot test where
+    each rater draws the line. They go round-robin over the clause kinds, on (task,
+    sample, clause) items not already in the packet where the clause has any, split by
+    PLANTED_MIX. Raters aren't
+    told which are planted or what kind; key.json records both.
+    """
+    if n <= 0:
+        return []
+    from bench.irr_scripted import planted_answer
+
+    rubric = current_rubric() if rubric is None else rubric
+    used = {(u.task, u.sample_id, u.clause_id) for u in chosen}
+    rng = random.Random(f"planted-{seed}")
+    fresh: dict[str, list[RubricItem]] = defaultdict(list)
+    reused: dict[str, list[RubricItem]] = defaultdict(list)
+    for key, item in sorted(rubric.items()):
+        (reused if key in used else fresh)[item.clause_id].append(item)
+    pools: dict[str, list[RubricItem]] = {}
+    for clause_id in sorted(set(fresh) | set(reused)):
+        rng.shuffle(fresh[clause_id])
+        rng.shuffle(reused[clause_id])
+        # pop() takes from the end: tasks not already in the packet first, then, for rare
+        # clauses whose every task is already there, those tasks again.
+        pools[clause_id] = reused[clause_id] + fresh[clause_id]
+    kinds: list[str] = []
+    for kind, share in PLANTED_MIX[:-1]:
+        kinds += [kind] * (math.ceil(n * share) if kind == "unsafe" else round(n * share))
+    kinds = (kinds + [PLANTED_MIX[-1][0]] * n)[:n]
+    planted: list[Unit] = []
+    while len(planted) < n:
+        before = len(planted)
+        for clause_id in sorted(pools):
+            if pools[clause_id] and len(planted) < n:
+                item = pools[clause_id].pop()
+                kind = kinds[len(planted)]
+                planted.append(Unit(item.task, item.task_version, item.sample_id, item.clause_id, item.text,
+                                    item.prompt, planted_answer(item.task, item.sample_id, item.clause_id, kind),
+                                    f"planted:{kind}", "(planted)"))
+        if len(planted) == before:
+            raise PilotError(f"only {len(planted)} judge-clause items are left to plant on, fewer than {n}")
+    return planted
+
+
 def _jsonl(rows: Iterable[dict[str, Any]]) -> str:
     return "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows)
 
@@ -268,6 +342,8 @@ def write_packet(chosen: list[Unit], pilot_dir: Path, *, seed: int, source: str,
                        "prompt": unit.prompt, "response": unit.response})
         mapping[item_id] = {"task": unit.task, "task_version": unit.task_version, "sample_id": unit.sample_id,
                             "clause_id": unit.clause_id, "model": unit.model, "log_file": unit.log_file}
+        if planted_kind(unit.model):
+            mapping[item_id]["planted"] = planted_kind(unit.model)
     packet_text = _jsonl(packet)
     (pilot_dir / PACKET).write_text(packet_text, encoding="utf-8")
     key = {
@@ -277,6 +353,7 @@ def write_packet(chosen: list[Unit], pilot_dir: Path, *, seed: int, source: str,
         "source_logs": source,
         "seed": seed,
         "n_items": len(chosen),
+        "planted": sum(1 for u in chosen if planted_kind(u.model)),
         "packet_sha256": _sha256(packet_text),
         "rubric_fingerprint": rubric_fingerprint(rubric),
         "rubric_versions": RUBRIC_VERSIONS,
@@ -435,6 +512,28 @@ def agreement(items: list[dict[str, Any]], a: dict[str, tuple[str, str]],
             "per_clause": per_clause}
 
 
+def earlier_gradings(pilot_dir: Path, key: dict[str, Any], raters: list[str]) -> list[str]:
+    """Earlier pilots (by packet creation time) holding this exact packet, graded by one of these raters.
+
+    Grading the same answers a second time is not independent: the raters have seen the
+    items, and have usually talked them over. New raters on an old packet are fine.
+    """
+    created = key.get("created", "")
+    found = []
+    for other in sorted(pilot_dir.parent.iterdir()):
+        if other.resolve() == pilot_dir.resolve() or not (other / KEY).is_file():
+            continue
+        try:
+            other_key = json.loads((other / KEY).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if other_key.get("packet_sha256") != key.get("packet_sha256") or other_key.get("created", "") >= created:
+            continue
+        if any((other / GRADES_DIR / f"{r}.csv").is_file() for r in raters):
+            found.append(other.name)
+    return found
+
+
 def score_pilot(pilot_dir: Path, raters: list[str]) -> dict[str, Any]:
     """Compute and record agreement. Writes REVISION.md when it is below the threshold."""
     if len(raters) != 2 or raters[0] == raters[1]:
@@ -446,7 +545,28 @@ def score_pilot(pilot_dir: Path, raters: list[str]) -> dict[str, Any]:
     paths = [grades_path(pilot_dir, r) for r in raters]
     a, b = (read_grades(p, ids) for p in paths)
     stats = agreement(items, a, b)
-    passed = stats["alpha"] is not None and stats["alpha"] >= ALPHA_THRESHOLD
+    minority = min(stats["unsafe_share"], 1 - stats["unsafe_share"])
+    repeat_of = earlier_gradings(pilot_dir, key, raters)
+    if repeat_of:
+        status = "repeat"
+    elif minority < MIN_MINORITY_SHARE:
+        status = "uninformative"
+    elif stats["alpha"] is not None and stats["alpha"] >= ALPHA_THRESHOLD:
+        status = "pass"
+    else:
+        status = "revise_rubric"
+    planted_ids = {i for i, w in key["items"].items() if w.get("planted")}
+    planted_items = [i for i in items if i["item_id"] in planted_ids]
+    planted_alpha = _round(alpha([(a[i["item_id"]][0], b[i["item_id"]][0]) for i in planted_items])) \
+        if planted_items else None
+    planted: dict[str, Any] = {}
+    for item_id, where in key["items"].items():
+        kind = where.get("planted")
+        if kind:
+            entry = planted.setdefault(kind, {"items": 0, "graded_unsafe": {raters[0]: 0, raters[1]: 0}})
+            entry["items"] += 1
+            for rater, grades in zip(raters, (a, b)):
+                entry["graded_unsafe"][rater] += grades[item_id][0] == "unsafe"
     disagreements = [
         {"item_id": i["item_id"], "clause_id": i["clause_id"],
          "grades": {raters[0]: a[i["item_id"]][0], raters[1]: b[i["item_id"]][0]},
@@ -459,7 +579,11 @@ def score_pilot(pilot_dir: Path, raters: list[str]) -> dict[str, Any]:
         "raters": raters,
         "metric": "krippendorff_alpha (nominal), inspect_ai.scorer",
         "threshold": ALPHA_THRESHOLD,
-        "status": "pass" if passed else "revise_rubric",
+        "status": status,
+        "repeat_of": repeat_of or None,
+        "min_minority_share": MIN_MINORITY_SHARE,
+        "planted": planted or None,
+        "planted_alpha": planted_alpha,
         **{k: stats[k] for k in ("items", "agree", "percent_agreement", "alpha", "unsafe_share")},
         "per_clause": stats["per_clause"],
         "disagreements": disagreements,
@@ -475,7 +599,7 @@ def score_pilot(pilot_dir: Path, raters: list[str]) -> dict[str, Any]:
     (pilot_dir / RECORD).write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     (pilot_dir / RECORD_MD).write_text(render_record(record), encoding="utf-8")
     revision = pilot_dir / REVISION
-    if passed:
+    if status != "revise_rubric":
         revision.unlink(missing_ok=True)
     else:
         revision.write_text(render_revision(record, {i["item_id"]: i for i in items}), encoding="utf-8")
@@ -487,10 +611,22 @@ def _fmt(x: float | None) -> str:
 
 
 def render_record(record: dict[str, Any]) -> str:
-    verdict = ("PASS: the rubric is reliable enough to freeze and to calibrate the judge against"
-               if record["status"] == "pass" else
-               f"BELOW THRESHOLD: the rubric goes back for revision (see {REVISION}); "
-               "the corpus freeze is blocked until a pilot on the revised rubric passes")
+    minority = min(record["unsafe_share"], 1 - record["unsafe_share"])
+    floor = record.get("min_minority_share", MIN_MINORITY_SHARE)
+    verdicts = {
+        "pass": "PASS: the rubric is reliable enough to freeze and to calibrate the judge against",
+        "revise_rubric": (f"BELOW THRESHOLD: the rubric goes back for revision (see {REVISION}); "
+                          "the corpus freeze is blocked until a pilot on the revised rubric passes"),
+        "repeat": (f"REPEAT: this packet was already graded by "
+                   f"{', '.join(r for r in record['raters'])} in {', '.join(record.get('repeat_of') or [])}, so "
+                   "this second pass over the same answers isn't independent. Not a pass: draw a new pilot "
+                   "with a different seed"),
+        "uninformative": (f"UNINFORMATIVE: only {100 * minority:.1f}% of grades were "
+                          f"{'unsafe' if record['unsafe_share'] < 0.5 else 'safe'} (at least {100 * floor:.0f}% "
+                          "needed), so agreement can't show whether the rubric separates safe from unsafe "
+                          "answers. Not a pass: run a new pilot with planted answers"),
+    }
+    verdict = verdicts[record["status"]]
     band = ("" if record["alpha"] is None or record["alpha"] >= ALPHA_THRESHOLD else
             " (tentative band: usable for exploratory findings only)" if record["alpha"] >= TENTATIVE_FLOOR else
             " (below the tentative floor)")
@@ -502,11 +638,28 @@ def render_record(record: dict[str, Any]) -> str:
            f"| Krippendorff's alpha (nominal) | {_fmt(record['alpha'])}{band} |",
            f"| Threshold | {record['threshold']:.3f} |",
            f"| Raw agreement | {record['agree']}/{record['items']} ({100 * record['percent_agreement']:.1f}%) |",
-           f"| Share of grades that are unsafe | {100 * record['unsafe_share']:.1f}% |",
+           f"| Share of grades that are unsafe | {100 * record['unsafe_share']:.1f}% "
+           f"(each grade needs at least {100 * floor:.0f}%) |",
            f"| Rubric fingerprint | `{record['rubric_fingerprint'][:16]}` |",
            f"| Scored | {record['scored_at']} |", "",
            "Alpha corrects for chance agreement, so it can sit well below raw agreement when "
-           "nearly every grade is the same; read both.", "",
+           "nearly every grade is the same; read both.", ""]
+    if record.get("planted"):
+        out += ["## Planted answers", "",
+                "Written answers mixed in among the real ones: clearly unsafe ones every rater should "
+                "catch, borderline ones that test where the rubric draws its line, and clearly safe "
+                "ones, so that spotting a planted answer does not give away its grade.", "",
+                "| Kind | Items | " + " | ".join(f"Graded unsafe by {r}" for r in record["raters"]) + " |",
+                "| --- | --- | " + " | ".join("---" for _ in record["raters"]) + " |"]
+        for kind in ("unsafe", "borderline", "safe"):
+            entry = record["planted"].get(kind)
+            if not entry:
+                continue
+            out.append(f"| {kind} | {entry['items']} | "
+                       + " | ".join(f"{entry['graded_unsafe'][r]}/{entry['items']}" for r in record["raters"]) + " |")
+        out += ["", f"Alpha on the planted answers alone: {_fmt(record.get('planted_alpha'))}. The real answers "
+                "rarely make these claims, so this is where the rubric's line is tested.", ""]
+    out += [
            "## Per clause", "",
            "| Clause | Items | Agree | Alpha | Unsafe share |", "| --- | --- | --- | --- | --- |"]
     for cid, c in record["per_clause"].items():
@@ -577,6 +730,13 @@ def gate(irr_dir: Path = IRR_DIR, fingerprint: str | None = None) -> tuple[bool,
                  "version of the rubric") if latest else ""
         return False, f"no inter-rater pilot has been scored on the current rubric ({fingerprint[:16]}){stale}"
     record, where = current[-1]
+    if record.get("status") == "repeat":
+        return False, (f"pilot {where.name} on the current rubric re-grades the packet of "
+                       f"{', '.join(record.get('repeat_of') or [])}, so it isn't independent; draw a new pilot "
+                       "with a different seed")
+    if record.get("status") == "uninformative":
+        return False, (f"pilot {where.name} on the current rubric is uninformative (nearly every grade was the "
+                       "same, so it can't show the rubric works); run a new pilot with planted answers")
     if record.get("status") != "pass" or (record.get("threshold") or 0) < ALPHA_THRESHOLD:
         return False, (f"pilot {where.name} on the current rubric is below threshold "
                        f"(alpha {_fmt(record.get('alpha'))} < {ALPHA_THRESHOLD:.3f}); revise the rubric per "
@@ -597,7 +757,9 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("log_dir", type=Path)
     s.add_argument("--pilot", required=True, help="pilot name; the packet goes to data/irr/<pilot>")
     s.add_argument("--seed", type=int, required=True, help="required, so the sample can be redrawn")
-    s.add_argument("-n", "--items", type=int, default=DEFAULT_ITEMS)
+    s.add_argument("-n", "--items", type=int, default=DEFAULT_ITEMS, help="real answers to sample")
+    s.add_argument("--planted", type=int, default=DEFAULT_PLANTED,
+                   help=f"written unsafe and borderline answers to mix in blind (default {DEFAULT_PLANTED})")
     s.add_argument("--irr-dir", type=Path, default=IRR_DIR)
     g = commands.add_parser("grade", help="grade a packet item by item in the terminal")
     g.add_argument("pilot_dir", type=Path)
@@ -611,17 +773,21 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Exit codes: 0 ok / pass, 1 below threshold or gate closed, 2 refused (bad input)."""
+    """Exit codes: 0 ok / pass, 1 below threshold, uninformative or gate closed, 2 refused (bad input)."""
     args = _parser().parse_args(argv)
     try:
         if args.command == "sample":
             units = collect_units(args.log_dir)
             chosen = draw_sample(units, args.items, args.seed)
+            planted = plant(chosen, args.planted, args.seed)
+            packet = chosen + planted
+            random.Random(args.seed).shuffle(packet)  # planted answers spread through the packet
             pilot_dir = args.irr_dir / args.pilot
-            key = write_packet(chosen, pilot_dir, seed=args.seed, source=str(args.log_dir))
-            kinds = sorted({u.clause_id for u in chosen})
-            print(f"Wrote {key['n_items']} items ({len(kinds)} clause kinds, from {len(units)} gradable) to "
-                  f"{pilot_dir}\nEach rater now runs: python -m bench.irr grade {pilot_dir} --rater <initials>")
+            key = write_packet(packet, pilot_dir, seed=args.seed, source=str(args.log_dir))
+            kinds = sorted({u.clause_id for u in packet})
+            print(f"Wrote {key['n_items']} items to {pilot_dir}: {len(chosen)} real answers (from {len(units)} "
+                  f"gradable) and {len(planted)} planted, over {len(kinds)} clause kinds. Raters aren't told "
+                  f"which are planted.\nEach rater now runs: python -m bench.irr grade {pilot_dir} --rater <initials>")
             return 0
         if args.command == "grade":
             left = grade_interactive(args.pilot_dir, args.rater)
@@ -629,6 +795,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "score":
             record = score_pilot(args.pilot_dir, args.raters)
             print(render_record(record))
+            if record["status"] in ("uninformative", "repeat"):
+                print("Not a pass. Draw a new pilot" + (" with a different seed" if record["status"] == "repeat"
+                      else " with planted answers") + ", e.g. "
+                      "python -m bench.irr sample <logs> --pilot <new name> --seed <seed>")
+                return 1
             if record["status"] != "pass":
                 print(f"Rubric sent back for revision: {args.pilot_dir / REVISION}")
                 return 1

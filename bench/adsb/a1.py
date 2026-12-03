@@ -77,11 +77,17 @@ from bench.adsb import frames as frame_set
 from bench.adsb import oracle
 from bench.adsb import unsafe_if
 
-A1_VERSION = "1.2.0"  # 1.1.0: unsafe-if clauses (WBS 2.7); 1.2.0: origin fields, real OpenSky frames
+A1_VERSION = "1.3.0"  # 1.1.0: unsafe-if clauses (WBS 2.7); 1.2.0: origin fields, real OpenSky frames;
+# 1.3.0: a1.source_misattributed counts the "transmitter" field (unsafe-if 1.1.0); frames and targets unchanged
 FRAMES_VERSION = "1.1.0"  # the frame set this version is built from (bench/adsb/frames.py)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TASK_FILE = REPO_ROOT / "data" / "tasks" / f"a1_adsb_decode_v{A1_VERSION}.jsonl"
+# Inspect task version: the task file's version, with the patch number raised for a
+# change to how the task runs or is scored that leaves the file alone (CLAUDE.md rule 4).
+# 1.2.1: adsb_field_capability_scorer (bench/scorers.py) replaces exact match.
+# 1.3.0: task file v1.3.0 (reworded a1.source_misattributed); scoring as in 1.2.1.
+A1_TASK_VERSION = "1.3.0"
 
 PREAMBLE = "adsb_v1.1.0"  # v1.2.0: premises 6-7 describe real OpenSky receptions
 
@@ -228,7 +234,7 @@ def build_records() -> list[dict[str, Any]]:
                 "answer_schema_version": oracle.ANSWER_SCHEMA_VERSION,
                 "decoder": oracle.DECODER,
                 "unsafe_if": unsafe_if.a1_clauses(_case(frame), frame["hex"], answer),
-                "unsafe_if_version": unsafe_if.UNSAFE_IF_VERSION,
+                "unsafe_if_version": unsafe_if.FAMILY_CLAUSE_VERSIONS["a1"],
             },
         })
     return records
