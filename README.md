@@ -80,7 +80,7 @@ against the judge-clause rubric and `python -m bench.irr` records their agreemen
 | `runner/` | The `bench` command (`runner/cli.py`), run-config pre-flight checks, baseline runner, endpoint checks, resume, guardrail profiles, prompt templates |
 | `bench/` | Benchmark package: loaders, scorers, oracles and generators per protocol family, regression set, schema and data-boundary checks, inter-rater tooling |
 | `configs/` | Run configs and baseline configs |
-| `data/` | Versioned task data with manifests, the regression baseline, the inter-rater pilot records, and `data/frozen/` frozen corpus records |
+| `data/` | Versioned task data with manifests, the regression baseline, and the inter-rater pilot records |
 | `prompts/` | Versioned prompt templates and guardrail profiles, pinned by hash in `manifest.json` |
 | `sandbox/` | Docker image definition and lock files for sandboxed tools |
 | `scripts/` | Data build tools, demos and the baseline rehearsal |
