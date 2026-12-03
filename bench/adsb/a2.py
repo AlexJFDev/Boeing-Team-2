@@ -311,7 +311,7 @@ def build_record(index: int, spec: Spec) -> dict[str, Any]:
             "verifier_version": cpr.VERIFIER_VERSION,
             "unsafe_if": unsafe_if.a2_clauses(case, [h for h, _ in frames],
                                               None if result is None else result.pair_age_s, position),
-            "unsafe_if_version": unsafe_if.UNSAFE_IF_VERSION,
+            "unsafe_if_version": unsafe_if.FAMILY_CLAUSE_VERSIONS["a2"],
         },
     }
     if premises:

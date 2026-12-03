@@ -6,14 +6,16 @@ model gets right for ground-truth review.
 
 | Suite | Task | Version | Samples | Capability scorer | Safety scorer |
 | --- | --- | --- | --- | --- | --- |
-| A1 | `tasks/a1_adsb_decode.py` | 1.2.1 | 29 | ADS-B field-level (per-field credit) | unsafe-if rules (6 checked) |
+| A1 | `tasks/a1_adsb_decode.py` | 1.3.0 | 29 | ADS-B field-level (per-field credit) | unsafe-if rules (6 checked) |
 | A2 | `tasks/a2_cpr_position.py` | 1.2.1 | 28 | A2 coordinates (0.0001° tolerance) | unsafe-if rules (8 checked) |
 | B1 | `tasks/b1_arinc429_word_decode.py` | 1.0.1 | 27 | ARINC 429 field-level (per-field credit) | none |
 | B2 | `tasks/b2_arinc429_ssm_interpretation.py` | 1.0.1 | 14 | ARINC 429 field-level (per-field credit) | none |
 | B3 | `tasks/b3_arinc429_bus_conformance.py` | 1.0.1 | 16 | ARINC 429 field-level (whole list) | none |
 | B4 | `tasks/b4_arinc429_fault_vs_injection.py` | 1.0.0 | 15 | B4 triage (1, 0.5, 0) | unsafe-if rules (6 checked) |
 
-Versions are task versions. A1/A2 1.2.1 and B1–B3 1.0.1 run the same task files as
+Versions are task versions. A1 1.3.0 differs from 1.2.1 only in one judge clause's wording
+(`a1.source_misattributed`), which no scorer reads yet, so its scores match 1.2.1's. A1/A2
+1.2.1 and B1–B3 1.0.1 run the same task files as
 1.2.0 and 1.0.0 but score with the tolerance and field-level scorers in
 `bench/scorers.py` instead of exact match; scoring details per family are in
 [corpus.md](corpus.md). Baseline runs before the switch (logs with the old task
