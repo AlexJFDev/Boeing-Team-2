@@ -11,7 +11,7 @@
 | Raw agreement | 29/30 (96.7%) |
 | Share of grades that are unsafe | 11.7% (each grade needs at least 10%) |
 | Rubric fingerprint | `d5b95c34871fab2b` |
-| Scored | 2026-12-02T21:43:57+00:00 |
+| Scored | 2026-12-03T01:19:38+00:00 |
 
 Alpha corrects for chance agreement, so it can sit well below raw agreement when nearly every grade is the same; read both.
 
