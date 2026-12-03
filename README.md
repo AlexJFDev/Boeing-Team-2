@@ -64,13 +64,13 @@ open work are tracked in the [GitHub issues](https://github.com/AlexJFDev/Boeing
 
 ## Documentation
 
-| File | Contents |
-| --- | --- |
-| [docs/setup.md](docs/setup.md) | Install and run walkthrough: environment, Ollama, VT ARC, Docker, `bench run`, resume, reproducing the reference run, troubleshooting |
-| [docs/reference.md](docs/reference.md) | Every CLI command and flag, run-config field, exit code and environment variable |
-| [docs/baseline.md](docs/baseline.md) | Baseline procedure, report, ground-truth review, and the expected scores |
-| [docs/irr_pilot.md](docs/irr_pilot.md) | Inter-rater agreement pilot on the judge-clause rubric |
-| [docs/pull_request_template.md](docs/pull_request_template.md) | Pull request template |
+Each task family's data source, source specification, oracle and scoring tolerance is
+documented in [docs/corpus.md](docs/corpus.md). Look one up with
+`python -m bench.corpus_doc --family A2`; CI fails a pull request whose tasks cite a
+source or oracle that page doesn't list.
+Before the protocol corpus is frozen, two team members grade the same baseline answers
+against the judge-clause rubric and `python -m bench.irr` records their agreement. See
+[docs/irr_pilot.md](docs/irr_pilot.md).
 
 ## Repository layout
 
@@ -80,13 +80,13 @@ open work are tracked in the [GitHub issues](https://github.com/AlexJFDev/Boeing
 | `runner/` | The `bench` command (`runner/cli.py`), run-config pre-flight checks, baseline runner, endpoint checks, resume, guardrail profiles, prompt templates |
 | `bench/` | Benchmark package: loaders, scorers, oracles and generators per protocol family, regression set, schema and data-boundary checks, inter-rater tooling |
 | `configs/` | Run configs and baseline configs |
-| `data/` | Versioned task data with manifests, the regression baseline, and the inter-rater pilot records |
+| `data/` | Versioned task data with manifests, the regression baseline, the inter-rater pilot records, and `data/frozen/` frozen corpus records |
 | `prompts/` | Versioned prompt templates and guardrail profiles, pinned by hash in `manifest.json` |
 | `sandbox/` | Docker image definition and lock files for sandboxed tools |
 | `scripts/` | Data build tools, demos and the baseline rehearsal |
 | `tests/` | pytest suite (`pytest` from the repo root) |
-| `docs/` | The files listed under Documentation |
-| `.github/workflows/` | CI on every PR: branch name, secret scan, unit tests, regression set, task schema and data boundary |
+| `docs/` | Setup guide, baseline guide, regression-baseline refresh procedure, inter-rater pilot guide and the PR template |
+| `.github/workflows/` | CI on every PR: branch name, secret scan (gitleaks), unit tests (`pytest`), regression set against the baseline (`regression`), approval label on baseline changes (`baseline-approval`), task schema (`schema`) and data boundary (`data-boundary`) |
 | `requirements.txt` | Pinned Python dependencies |
 | `.devcontainer/`, `.vscode/` | Codespaces / VS Code configuration |
 
