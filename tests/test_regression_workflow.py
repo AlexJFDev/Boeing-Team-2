@@ -28,12 +28,12 @@ import yaml
 from bench import regression as rg
 from bench import scorers
 from bench.regression import (
-    BASELINE_VERSION,
     MAX_LISTED,
     REPORT_MARKER,
     CheckResult,
     Difference,
     check,
+    current_baseline_version,
     load_baseline,
     main,
     markdown_report,
@@ -42,6 +42,8 @@ from bench.regression import (
 
 WORKFLOW = rg.REPO_ROOT / ".github" / "workflows" / "regression.yml"
 CHECK_COMMAND = "python -m bench.regression check"
+CURRENT = current_baseline_version()
+N_SCORES = len(rg.regression_samples()) * len(rg.SCORERS)
 
 
 @pytest.fixture(scope="module")
@@ -74,7 +76,7 @@ def test_a_passing_run_reports_pass_with_the_count_and_baseline(log: Any, commit
     report = markdown_report(result, committed)
     assert report.startswith(REPORT_MARKER + "\n")
     assert "## Regression check: PASS" in report
-    assert f"All 570 scores match baseline {BASELINE_VERSION}" in report
+    assert f"All {N_SCORES} scores match baseline {CURRENT}" in report
     assert "Changed scores" not in report and "Setup changed" not in report
     # The per-kind means: this run's equal the baseline's on every row.
     assert "| reference | 1.000 | 1.000 | 1.000 | 1.000 |" in report
