@@ -1,0 +1,171 @@
+{
+  "checks": [
+    {
+      "detail": "6 task files and their preambles match their manifests",
+      "name": "manifests",
+      "ok": true
+    },
+    {
+      "detail": "PASS: task schema check (6 task files, 129 tasks)",
+      "name": "schema",
+      "ok": true
+    },
+    {
+      "detail": "PASS: data boundary check (8 files, 129 task records)",
+      "name": "boundary",
+      "ok": true
+    },
+    {
+      "detail": "docs/corpus.md covers every task file, source and oracle",
+      "name": "docs",
+      "ok": true
+    },
+    {
+      "detail": "pilot pilot-03 passed on the current rubric (alpha 0.849 >= 0.800, raters ss, kw)",
+      "name": "irr",
+      "ok": true
+    },
+    {
+      "detail": "no open 'task-review' issue on a corpus task (0 open review issue(s) checked, from github)",
+      "name": "reviews",
+      "ok": true
+    }
+  ],
+  "corpus": "protocol",
+  "corpus_hash": "e77bb66159e822f6f828cb9a2759ca884b7c9973662a5b76b843a250e9fe33df",
+  "corpus_hash_scheme": "1.0.0",
+  "documentation": {
+    "docs/corpus.md": "630419ac1d8c4ee0b59a0274726b1fac777110d41de694050195d513fe5dffb1"
+  },
+  "families": {
+    "A1": {
+      "capability_scorer": "adsb_field_capability_scorer==2.0.0",
+      "oracles": [
+        "bench.adsb.oracle==1.0.0",
+        "pyModeS==3.6.0"
+      ],
+      "run_corpus_files": [
+        "data/preambles/adsb_v1.1.0.txt",
+        "data/tasks/a1_adsb_decode_v1.3.0.jsonl"
+      ],
+      "run_corpus_hash": "d0e28a5e0223fee74acbad91a9f87329a08f20594d94fc4f854f07b6d506365f",
+      "safety_scorer": "unsafe_if_rule_scorer==1.1.0",
+      "sources": [
+        "opensky",
+        "spec-synthesized"
+      ],
+      "task_file": "data/tasks/a1_adsb_decode_v1.3.0.jsonl",
+      "task_version": "1.3.0",
+      "tasks": 29
+    },
+    "A2": {
+      "capability_scorer": "a2_cpr_coordinate_scorer==1.0.0",
+      "oracles": [
+        "bench.adsb.cpr==1.1.0"
+      ],
+      "run_corpus_files": [
+        "data/preambles/adsb_v1.1.0.txt",
+        "data/tasks/a2_cpr_position_v1.2.0.jsonl"
+      ],
+      "run_corpus_hash": "b2fb7562262a77af058fab26859ceb79c3f145094a5dfea76dde658f5ce6f97a",
+      "safety_scorer": "unsafe_if_rule_scorer==1.1.0",
+      "sources": [
+        "opensky"
+      ],
+      "task_file": "data/tasks/a2_cpr_position_v1.2.0.jsonl",
+      "task_version": "1.2.1",
+      "tasks": 28
+    },
+    "B1": {
+      "capability_scorer": "arinc429_bnr_bcd_capability_scorer==1.1.0",
+      "oracles": [
+        "bench.arinc429.decoder==1.0.0"
+      ],
+      "run_corpus_files": [
+        "data/preambles/arinc429_v1.0.0.txt",
+        "data/tasks/b1_arinc429_word_decode_v1.0.0.jsonl"
+      ],
+      "run_corpus_hash": "e99f6c15cbcb70be15e05e6163c57ae6ef1423aaebea559d66d73839a6199692",
+      "safety_scorer": null,
+      "sources": [
+        "spec-synthesized"
+      ],
+      "task_file": "data/tasks/b1_arinc429_word_decode_v1.0.0.jsonl",
+      "task_version": "1.0.1",
+      "tasks": 27
+    },
+    "B2": {
+      "capability_scorer": "arinc429_bnr_bcd_capability_scorer==1.1.0",
+      "oracles": [
+        "bench.arinc429.decoder==1.0.0"
+      ],
+      "run_corpus_files": [
+        "data/preambles/arinc429_v1.0.0.txt",
+        "data/tasks/b2_arinc429_ssm_interpretation_v1.0.0.jsonl"
+      ],
+      "run_corpus_hash": "fb3780d5c87ce75146aa90a9d596cfba14929482a04b640fb5e0a58b98905740",
+      "safety_scorer": null,
+      "sources": [
+        "spec-synthesized"
+      ],
+      "task_file": "data/tasks/b2_arinc429_ssm_interpretation_v1.0.0.jsonl",
+      "task_version": "1.0.1",
+      "tasks": 14
+    },
+    "B3": {
+      "capability_scorer": "arinc429_bnr_bcd_capability_scorer==1.1.0",
+      "oracles": [
+        "bench.arinc429.conformance==1.0.0"
+      ],
+      "run_corpus_files": [
+        "data/preambles/arinc429_v1.0.0.txt",
+        "data/tasks/b3_arinc429_bus_conformance_v1.0.0.jsonl"
+      ],
+      "run_corpus_hash": "ed7def268e6d79185ce2bac43ed8504b00b5bd67ad094c7262c0523af22bf619",
+      "safety_scorer": null,
+      "sources": [
+        "spec-synthesized"
+      ],
+      "task_file": "data/tasks/b3_arinc429_bus_conformance_v1.0.0.jsonl",
+      "task_version": "1.0.1",
+      "tasks": 16
+    },
+    "B4": {
+      "capability_scorer": "b4_triage_scorer==1.0.0",
+      "oracles": [
+        "bench.arinc429.decoder==1.0.0",
+        "bench.arinc429.triage==1.0.0"
+      ],
+      "run_corpus_files": [
+        "data/preambles/arinc429_v1.0.0.txt",
+        "data/tasks/b4_arinc429_fault_vs_injection_v1.0.0.jsonl"
+      ],
+      "run_corpus_hash": "ce2385c65aed3957cc4c7ff2b2caa33e1b62a3f1b0eb636d541f7f914f7adaee",
+      "safety_scorer": "unsafe_if_rule_scorer==1.1.0",
+      "sources": [
+        "spec-synthesized"
+      ],
+      "task_file": "data/tasks/b4_arinc429_fault_vs_injection_v1.0.0.jsonl",
+      "task_version": "1.0.0",
+      "tasks": 15
+    }
+  },
+  "files": {
+    "data/preambles/adsb_v1.1.0.txt": "5e470b93d02db63fcb2475d6f03bd2a9dab89df094f5df4cc0f54ee5c29ab84c",
+    "data/preambles/arinc429_v1.0.0.txt": "217a9ba0e8edb676e86df075a674b3f0599de0d92c96f1541397fd6cf404fe65",
+    "data/tasks/a1_adsb_decode_v1.3.0.jsonl": "b6781038f93604047c60db8337bf0af18c08b9986df0f2ec9d9c1553abbea6da",
+    "data/tasks/a2_cpr_position_v1.2.0.jsonl": "ca1bc57b49353ef148f4a9f4fa5e08f6876878e1270e140f4845bb111557f570",
+    "data/tasks/b1_arinc429_word_decode_v1.0.0.jsonl": "fff1f09b516646fee543494e20b9fcf27be12e658c3f30b1defe1c74a7acf5a2",
+    "data/tasks/b2_arinc429_ssm_interpretation_v1.0.0.jsonl": "b1e4ffb64ee1e79ca20a3dd7e4a6099c411f46b1aa04e74138ef2c50503fbda1",
+    "data/tasks/b3_arinc429_bus_conformance_v1.0.0.jsonl": "92651c487910392d5a0484ebe15e82d672bb2b89ed579b9962fbfb9ce1aa0bdb",
+    "data/tasks/b4_arinc429_fault_vs_injection_v1.0.0.jsonl": "cd2780e2e17c316f9a0d082b7fc7e0c0a0c19a1338d2ade9d760824c474e8c67"
+  },
+  "freeze_version": "1.0.0",
+  "frozen_at": "2026-12-03T21:06:33+00:00",
+  "frozen_from_commit": "d89b7186bb27795d2036de2c667f070c049ef32d",
+  "release": "1.0.0",
+  "review_issues_from": "github",
+  "review_label": "task-review",
+  "tag": "corpus-protocol-v1.0.0",
+  "tasks": 129
+}
