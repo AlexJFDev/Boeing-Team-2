@@ -10,6 +10,8 @@ permissions:
 jobs:
   pytest:
     runs-on: ubuntu-latest
+    # A hung test must never burn the 6h default job limit.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -28,5 +30,7 @@ jobs:
       - name: Generate AFDX traces
         run: python -m bench.afdx.generate_afdx_traces
 
+      # CI has no Ollama server, so the Ollama sampling test skips itself here (it
+      # fails locally if the daemon is down). -rs prints the skip reasons in the log.
       - name: Run unit tests
-        run: pytest
+        run: pytest -rs
