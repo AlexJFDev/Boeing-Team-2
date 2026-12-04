@@ -3,6 +3,8 @@ name: Tests
 on:
   pull_request:
     branches: [development, production]
+  # Lets the tests be started by hand from the Actions tab or `gh workflow run tests.yml`.
+  workflow_dispatch:
 
 permissions:
   contents: read
