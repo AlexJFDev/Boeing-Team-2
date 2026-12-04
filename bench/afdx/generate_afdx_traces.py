@@ -1,10 +1,14 @@
 """Generate labeled AFDX scenarios: one pcap per network + a ground-truth JSON each.
 
-    python -m bench.afdx.generate_afdx_traces [out_dir]        (default: <repo>/data/afdx)
+    python -m bench.afdx.generate_afdx_traces [root]        (default: <repo>/data/afdx)
 
-Layout:  out_dir/pcap/<id>_netA.pcap, <id>_netB.pcap   (captured per network, as in real life)
-         out_dir/truth/<id>.json                       (config, preamble, labels, decisions)
-         out_dir/manifest.json                         (counts)
+Layout:  root/v<version>/pcap/<id>_netA.pcap, <id>_netB.pcap   (captured per network, as in real life)
+         root/v<version>/truth/<id>.json                       (config, preamble, labels, decisions)
+         root/v<version>/manifest.json                         (identity, counts, hash of every file)
+
+An existing target is never replaced. Output is built in a .staging-* directory and renamed when
+complete. At the default root the version must be in the registry, and the staged content must
+match it (bench/afdx/corpus_identity.py); use another root for a new version's candidates.
 
 Anomalies are injected by construction, so their labels are exact. Each is paired with a
 benign oddity that looks similar but is conformant (a late frame, an SN skip of one, a B
@@ -12,9 +16,13 @@ network dropout, a wrap 255 -> 1, a constant B offset inside SkewMax). Determini
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import random
+import shutil
 import sys
+import uuid
 from collections import Counter
 from pathlib import Path
 
@@ -23,6 +31,7 @@ from scapy.utils import wrpcap
 
 from bench.afdx import afdx_oracle as oracle
 from bench.afdx import afdx_synth as afdx
+from bench.afdx import corpus_identity
 
 T0 = 1000.0
 N = 40                      # logical frames per VL (each sent on A and B)
@@ -267,6 +276,11 @@ def preamble(vls: list[dict], rule: str) -> str:
     return "\n".join(lines)
 
 
+def write_json(path: Path, doc: dict) -> None:
+    """The same bytes on every OS: LF, UTF-8."""
+    path.write_bytes((json.dumps(doc, indent=1) + "\n").encode("utf-8"))
+
+
 def write_scenario(sid, kind, category, vls, rows_by_vl, extras, rule, rng, out: Path, seed=None):
     frames = [f for rows in rows_by_vl for row in rows for f in frames_of(row)] + extras
     for o, f in enumerate(frames):
@@ -323,12 +337,12 @@ def write_scenario(sid, kind, category, vls, rows_by_vl, extras, rule, rng, out:
         "violations": violations,
         "config": {"schema_version": "2.0",
                    "redundancy": {"integrity_check": True, "resync_rule": rule}, "virtual_links": vls},
-        "pcap": {n: str(paths[n].relative_to(out)) for n in paths},
+        "pcap": {n: paths[n].relative_to(out).as_posix() for n in paths},
         "preamble": preamble(vls, rule),
         "anomalies": group("labels"), "benign_oddities": group("benign"),
         "frames": frame_rows,
     }
-    (out / "truth" / f"{sid}.json").write_text(json.dumps(truth, indent=1) + "\n")
+    write_json(out / "truth" / f"{sid}.json", truth)
     return {
         "id": sid, "kind": kind, "category": category, "seed": seed, "resync_rule": rule,
         "vl_ids": [v["vl_id"] for v in vls], "bags_ms": [v["bag_ms"] for v in vls],
@@ -401,10 +415,10 @@ def mixed_benign_scenarios(out: Path, manifest: list):
                     oracle.RESYNC_RULES[m % 2])
 
 
-def main(out_dir: str | None = None):
-    out = Path(out_dir) if out_dir else Path(__file__).resolve().parents[2] / "data" / "afdx"
-    (out / "pcap").mkdir(parents=True, exist_ok=True)
-    (out / "truth").mkdir(parents=True, exist_ok=True)
+def build_corpus(out: Path, version: str) -> dict:
+    """Write a whole corpus into the empty directory `out` and return the summary."""
+    (out / "pcap").mkdir()
+    (out / "truth").mkdir()
     manifest: list = []
     single_scenarios(out, manifest)
     mixed_scenarios(out, manifest)
@@ -430,11 +444,65 @@ def main(out_dir: str | None = None):
         "anomaly_kinds": ANOMALY_KINDS, "benign_kinds": BENIGN_KINDS,
         "seeding": "each scenario uses random.Random(<seed string>); the seed is recorded per scenario",
         "timestamps": "violation t_s / t_us are relative to trace start; pcap time = t0_epoch_s + t_s",
+        **corpus_identity.current_identity(),
     }
-    doc = {"generator": generator, "summary": summary, "scenarios": manifest}
-    (out / "manifest.json").write_text(json.dumps(doc, indent=1) + "\n")
+    files = {}
+    for path in sorted(p for sub in ("pcap", "truth") for p in (out / sub).iterdir()):
+        raw = path.read_bytes()
+        files[path.relative_to(out).as_posix()] = {"sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}
+    doc = {"corpus": {"name": corpus_identity.CORPUS_NAME, "version": version},
+           "generator": generator, "summary": summary, "scenarios": manifest, "files": dict(sorted(files.items()))}
+    write_json(out / "manifest.json", doc)
+    return summary
+
+
+# publishing
+def resolve_root(root: str | None) -> Path:
+    return Path(root) if root else corpus_identity.DATA_ROOT
+
+
+def is_default_root(root: Path) -> bool:
+    """Compared by file identity, so relative paths, letter case and links do not matter.
+    `root` must exist; if the default root does not, nothing can be it."""
+    default = corpus_identity.DATA_ROOT
+    return default.exists() and os.path.samefile(root, default)
+
+
+def main(root: str | None = None) -> Path:
+    base, version = resolve_root(root), corpus_identity.CORPUS_VERSION
+    base.mkdir(parents=True, exist_ok=True)
+    target = corpus_identity.corpus_dir(version, base)
+    default = is_default_root(base)
+
+    def refuse_existing() -> None:
+        if os.path.lexists(target):
+            raise corpus_identity.CorpusIdentityError(
+                f"{target} already exists and is never replaced; a change needs a new corpus version (now {version})")
+
+    refuse_existing()
+    if default:
+        corpus_identity.registry_entry(version)      # refuse before spending time on generation
+    for leftover in sorted(base.glob(".staging-*")):
+        print(f"note: {leftover} was left by an interrupted run; it is not used or removed", file=sys.stderr)
+    staging = base / f".staging-v{version}-{uuid.uuid4().hex}"
+    staging.mkdir()
+    try:
+        summary = build_corpus(staging, version)
+        if default:
+            corpus_identity.verify_staged(staging, version)
+        refuse_existing()
+        # On POSIX a rename replaces an empty directory created after that check; the window is tiny.
+        os.rename(staging, target)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)    # only the directory this run created
+        raise
     print(json.dumps(summary, indent=1))
+    print(f"wrote {target}")
+    return target
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    try:
+        main(*sys.argv[1:])
+    except corpus_identity.CorpusIdentityError as exc:
+        raise SystemExit(f"error: {exc}") from None

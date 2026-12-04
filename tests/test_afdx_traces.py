@@ -2,24 +2,35 @@
 
 The generator labels anomalies by construction; the oracle re-derives them from the
 pcap bytes alone. Any disagreement is a bug in one of them. Run the generator first:
-    python generate_afdx_traces.py
+    python -m bench.afdx.generate_afdx_traces
+
+The versioned corpus is verified against the committed registry before anything is read. If its
+directory is missing, every test here skips. If it exists but fails, every test here fails with
+the reason (see the end of this file).
 """
 import json
+import os
 from collections import Counter
-from pathlib import Path
 
 import pytest
 from scapy.utils import rdpcap
 
 from bench.afdx import afdx_oracle as oracle
 from bench.afdx import afdx_synth as afdx
+from bench.afdx import corpus_identity
 from bench.afdx.generate_afdx_traces import T0
 
-ROOT = Path(__file__).resolve().parents[1] / "data" / "afdx"
-pytestmark = pytest.mark.skipif(not (ROOT / "manifest.json").exists(),
-                                reason="run generate_afdx_traces.py first")
+ROOT = corpus_identity.corpus_dir()
+pytestmark = pytest.mark.skipif(not os.path.lexists(ROOT),
+                                reason=f"no {ROOT.name}; run python -m bench.afdx.generate_afdx_traces first")
 
-MANIFEST = json.loads((ROOT / "manifest.json").read_text()) if (ROOT / "manifest.json").exists() else {"scenarios": [], "summary": {}}
+MANIFEST: dict = {"scenarios": [], "summary": {}}
+CORPUS_ERROR: str | None = None
+if os.path.lexists(ROOT):
+    try:
+        MANIFEST = corpus_identity.verify_corpus(ROOT).manifest
+    except Exception as exc:                      # fail closed on any error, not only a failed check
+        CORPUS_ERROR = f"AFDX corpus failed verification: {exc}"
 IDS = [s["id"] for s in MANIFEST["scenarios"]]
 
 
@@ -324,3 +335,16 @@ def test_altered_frames_differ_from_their_b_copy_only_where_allowed(sid):
             assert 4 <= len(in_app) <= 8
         checked += 1
     assert checked
+
+
+# A corpus that failed verification is never used: replace every test, parametrized or not, with
+# one that fails with the reason. Skipping or collecting nothing would hide it.
+def _failing(reason):
+    def failing_test():
+        pytest.fail(reason, pytrace=False)
+    return failing_test
+
+
+if CORPUS_ERROR is not None:
+    for _name in [n for n in globals() if n.startswith("test_")]:
+        globals()[_name] = _failing(CORPUS_ERROR)
