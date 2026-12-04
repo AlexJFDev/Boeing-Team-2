@@ -35,7 +35,7 @@ pip install -r requirements.txt
 python -m pytest tests/test_afdx_schema.py -v
 ```
 
-You should see 84 tests pass. `tests/test_afdx_layout.py` (59 tests) checks the frame layout and source addresses, and `tests/test_afdx_receiver.py` (97 tests) checks the receiver model. Neither needs a generated corpus. Use `python -m pytest`, not plain `pytest`, so `bench` can be imported.
+You should see 84 tests pass. `tests/test_afdx_layout.py` (59 tests) checks the frame layout and source addresses, and `tests/test_afdx_receiver.py` (97 tests) checks the receiver model. Neither needs a generated corpus. Plain `pytest` and `python -m pytest` both work (`pyproject.toml` puts the repo on the path).
 
 To change or add cases, edit `generate_schema_cases.py` and rerun it:
 
@@ -109,7 +109,7 @@ The tests have also been checked by breaking the code on purpose (wrong byte ord
 ## Other things to know and limitations
 The spec is paywalled, so the frame layout (MAC and IP encoding, where the sequence number sits, padding, the source MAC fields) comes from secondary sources.
 
-The independent check for that is a Wireshark/tshark cross-check of the frames, which is a separate item. Until it's done, treat "valid frame" as "valid according to our reading of those sources."
+The independent check for that is a Wireshark/tshark cross-check of the frames, which is issue #71 (open). Until it's done, treat "valid frame" as "valid according to our reading of those sources."
 
 
 
@@ -265,6 +265,8 @@ python -m pytest tests/test_afdx_receiver.py
 - Sequence-number gaps and replays are checked by whether the receiver rejects the frame, not by a separate detector.
 - The receiver decisions in the truth files come from our own receiver model. The independent check is the fixtures.
 - Jitter and sequence-number reset (0) are not covered.
+- Known issues, not yet fixed: tshark decodes payloads starting `02 03` as `tapa`; in 11 scenarios the spoofed user ID equals a neighboring VL's registered ID; fixture R07's `delay_spread_us` and R10's title need review; the preamble does not mark "either network" or the SN 0 exclusion as ASSUMED. Results on corpora from before layout 2.0 are not comparable with current ones.
+- Open questions for the mentor, not yet answered: how long a delivered SN is remembered (the SkewMax expiry above), how SN 0 (reset) should be handled, and whether a repeat on the same network is discarded like one from the other network. The current answers in the model are ours and ASSUMED.
 
 
 &nbsp;
@@ -307,7 +309,7 @@ Verification fails, naming each file or field and the reason, when the registry 
 | Any PCAP, truth or manifest byte: layout, schema, receiver model, preamble, scapy, settings, generator label | new version |
 | Scorer version, comments, refactoring with identical output | unchanged |
 
-To release a changed corpus: bump `CORPUS_VERSION`, generate twice into two directories outside `data/afdx`, compare with the old corpus, `register`, and commit the registry. `register` needs two distinct, non-nested, byte-identical directories whose identities match the code. It cannot prove they came from independent runs.
+To release a changed corpus: bump `CORPUS_VERSION`, generate twice into two directories outside `data/afdx`, compare with the old corpus (PCAPs must be byte-identical; list and justify every other difference; no comparison script is committed), `register`, and commit the registry. `register` needs two distinct, non-nested, byte-identical directories whose identities match the code. It cannot prove they came from independent runs.
 
 `GENERATOR_VERSION` is a label set by hand. If it is not bumped and the output changed, the bytes no longer match the registry, so checks fail anyway; after a new corpus version the stale label would go unnoticed. If the output did not change, nothing fails and the label is stale. The manifest also records the scapy version and the receiver reference and model version. The Python version is left out, so that different Python versions can produce the same bytes.
 
@@ -335,7 +337,7 @@ If writing fails, `register` removes the file it was creating and leaves the reg
 | CI (`tests.yml`) | after generating; a missing corpus fails |
 | `tests/test_afdx_corpus_identity.py` | generates to a temporary directory and checks it against the registry |
 
-CI also compares the registry with the base branch's: entries may be added as drafts or go from draft to frozen, nothing else. If the base has no registry, confirmed by reading its commit, that is reported as a first registration. None of these checks blocks a merge today, and they do not run on a pull request into a branch other than `development` or `production`.
+CI also compares the registry with the base branch's: entries may be added as drafts or go from draft to frozen, nothing else. If the base has no registry, confirmed by reading its commit, that is reported as a first registration. None of these checks blocks a merge today (checked 2026-11-29), and they do not run on a pull request into a branch other than `development` or `production`.
 
 ### The old flat files
 
@@ -408,3 +410,15 @@ The score metadata records the scorer version, tolerance, matching rule, unmatch
 ### For task authors
 
 `sample_fields(scenario, truth, manifest_hash, corpus_schema_version, corpus_version)` returns `family`, `target` and `metadata` for a `bench.loader` task record. Add `id`, `preamble`, `source` and `input`, and state the resync rule as a premise.
+
+### Writing an AFDX task
+
+No AFDX task or reference implementation exists yet: C1 to C3 and the arithmetic scorer are unfinished (issues #72 to #75). This guidance is provisional. It is based on the current scorer and corpus code and will change as those tasks are built. The three points that hold already: verify the corpus through `load_corpus()`, record `afdx_corpus_version` and `corpus_manifest_sha256`, and set `metadata.corpus_version` by hand.
+
+1. Load scenarios with `load_corpus()`, which verifies the whole corpus first. Never read `data/afdx` directly.
+2. Build records with `sample_fields(..., corpus_schema_version, corpus_version)`, so each sample carries `afdx_corpus_version` and `corpus_manifest_sha256`. A per-task identity key, `Task(metadata={"afdx_corpus": {"version": ..., "manifest_sha256": ...}})`, is reserved but not implemented; the C-task authors still have to settle it.
+3. Put `record_provenance(<manifest sha256>, <template>)` first in the solver chain; `bench.provenance.validate_log` requires the corpus hash.
+4. Keep the raw answer (`afdx_anomaly_scorer` stores it in `Score.answer`; `bench.scorers.rescore_raw_output` reproduces the score).
+5. Use family `C`, source `spec-synthesized`, and a task file listed with `python -m bench.corpus --add`. Convention (confirm with the C-task authors): a versioned AFDX preamble listed in `data/preambles/MANIFEST.json`. Each truth file also carries its own scenario preamble.
+6. Let the model reach PCAPs only through the sandbox tools in `bench/packet_tools.py`.
+7. Run it with `bench run`, and set `metadata.corpus_version` by hand to the AFDX corpus version (for example `afdx-traces-0.1.0`). Nothing checks that it matches.
