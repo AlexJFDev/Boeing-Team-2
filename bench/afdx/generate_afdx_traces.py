@@ -249,8 +249,20 @@ def preamble(vls: list[dict], rule: str) -> str:
         "Resync rule: " + ("after a dropped frame, the 'previous' number becomes the received number."
                            if rule == "drop_with_resync" else
                            "after a dropped frame, the 'previous' number is left unchanged."),
-        "Redundancy management: of the integrity-accepted copies the first is delivered; the later copy "
-        "with the same sequence number is discarded. This is normal and is not an anomaly.",
+        "Redundancy management, per VL, after the integrity check (order CONFIRMED, secondary): an accepted "
+        "frame is discarded as redundant if a frame with the same sequence number on that VL, from either "
+        "network, was delivered no more than SkewMax earlier (exactly SkewMax counts). Otherwise it is "
+        "delivered and starts a new window. Discarded and dropped frames do not start or extend a window. "
+        "Times are compared in whole microseconds, with SkewMax rounded down (window, start and rounding "
+        "ASSUMED). A redundant discard is normal and is not an anomaly.",
+        "255 wraps to 1 (CONFIRMED, secondary) and wrapping does not clear the memory (ASSUMED). Redundancy "
+        "management does not discard a repeat after SkewMax, but the integrity check still applies (ASSUMED). "
+        "At most one delivery per logical frame is claimed only for conforming traffic whose repeats all "
+        "arrive within SkewMax of the latest delivery.",
+        "Sequence number reuse (ASSUMED): 255 x BAG - J - D > SkewMax, where J is the maximum emission delay "
+        "within a BAG slot and D the spread of transit delay from emission to arrival over both networks. "
+        "This is a premise about a conforming sender with consecutive sequence numbers; anomaly traffic may "
+        "break it. Sequence number 0 (reset) is out of model.",
     ]
     return "\n".join(lines)
 
@@ -411,7 +423,8 @@ def main(out_dir: str | None = None):
         "by_kind": dict(Counter(m["kind"] for m in manifest if not m["category"].startswith("mixed"))),
     }
     generator = {
-        "schema_version": "2.0", "layout_version": afdx.LAYOUT_VERSION, "t0_epoch_s": T0, "frames_per_vl": N, "bags_ms": list(BAGS),
+        "schema_version": "2.0", "layout_version": afdx.LAYOUT_VERSION,
+        "receiver_model_version": oracle.RECEIVER_MODEL_VERSION, "t0_epoch_s": T0, "frames_per_vl": N, "bags_ms": list(BAGS),
         "seeds_per_kind": SEEDS_PER_KIND, "n_mixed": N_MIXED, "n_mixed_benign": N_MIXED_BENIGN,
         "app_payload_bytes": PAYLOAD,
         "anomaly_kinds": ANOMALY_KINDS, "benign_kinds": BENIGN_KINDS,

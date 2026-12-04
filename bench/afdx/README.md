@@ -12,6 +12,7 @@ The ARINC 664 spec is paywalled, so none of this comes from the spec itself. It 
 | `afdx_synth.py` | The engine. Validates configs, hands out sequence numbers, builds scapy frames, and parses frames back. |
 | `generate_schema_cases.py` | Writes the test cases. Each one takes a good config and breaks exactly one thing. |
 | `cases/schema_cases.json` | The 39 cases it writes (6 valid, 33 invalid). Plain data. |
+| `cases/receiver_cases.json` | 20 hand-written receiver fixtures (task 4.2). No script writes it. |
 
 The tests live in `tests/test_afdx_schema.py`.
 
@@ -34,7 +35,7 @@ pip install -r requirements.txt
 python -m pytest tests/test_afdx_schema.py -v
 ```
 
-You should see 84 tests pass. `tests/test_afdx_layout.py` (59 tests) checks the frame layout and source addresses, and needs no generated corpus. Use `python -m pytest`, not plain `pytest`, so `bench` can be imported.
+You should see 84 tests pass. `tests/test_afdx_layout.py` (59 tests) checks the frame layout and source addresses, and `tests/test_afdx_receiver.py` (97 tests) checks the receiver model. Neither needs a generated corpus. Use `python -m pytest`, not plain `pytest`, so `bench` can be imported.
 
 To change or add cases, edit `generate_schema_cases.py` and rerun it:
 
@@ -196,6 +197,61 @@ Each entry in the `violations` list says which packet is bad, why, and when:
 
 We also add traffic that looks wrong but is allowed, and none of it is labeled as a problem: a late frame, a skipped sequence number, a wrap from 255 to 1, a steady delay on B inside the limit, and network B going quiet and coming back.
 
+### The receiver model
+
+Each truth file records, for every frame and under both resync rules, whether a receiver accepts or drops it (integrity check, `ic`) and delivers or discards it (redundancy management, `rm`). This is receiver model 2.0 (`RECEIVER_MODEL_VERSION` in `afdx_oracle.py`, `receiver_model_version` in the manifest). Model 1.0 compared each frame only with the last delivered sequence number (SN), so a late copy could be delivered twice. Bump the version when a receiver rule or a receiver premise in the preamble changes.
+
+The sources are secondary; the ARINC 664 Part 7 text was not read. Pages are printed page numbers. CONFIRMED means a source we read states it.
+
+| Rule | Status and source |
+|---|---|
+| Integrity check, per VL and network: accept only the previous SN +1 or +2 | CONFIRMED: UEI p. 34 |
+| The first frame on a VL and network is accepted | ASSUMED. UEI p. 34 has an undefined "Receiver Initialized" exemption. Molina p. 14 rejected a nonzero first frame |
+| Two resync rules after a drop | ASSUMED. UEI does not say. Molina p. 14 is one resynchronizing example |
+| Integrity check first; a dropped frame never reaches redundancy management | CONFIRMED: UEI p. 34 |
+| A repeat of a delivered SN is discarded, whichever network it arrives on | CONFIRMED: arXiv p. 16, TUM p. 73. UEI p. 34 says only "Already Received On Other Bus" |
+| That discard lasts for SkewMax after the latest delivery of the SN | ASSUMED (see below) |
+| Exactly SkewMax is inside. Discards and drops never start, extend or enter a window | ASSUMED |
+| Delivery after expiry starts a new window | ASSUMED |
+| Whole microseconds: arrivals round to nearest (ties up), SkewMax rounds down | ASSUMED |
+| SkewMax is the maximum arrival difference over the redundant ports, 0 to 253 x BAG | CONFIRMED: UEI pp. 30 and 8 |
+| 255 wraps to 1 | CONFIRMED: Molina p. 12, arXiv p. 15, UEI p. 36 |
+| A wrap does not clear the remembered SNs, so a late 255 is still discarded | ASSUMED |
+| The window rule and length are the same under both resync rules | ASSUMED. The remembered SNs can differ, because integrity lets different frames through |
+
+Sources: the [UEI DNx-ARINC-664 manual](https://www.ueidaq.com/uploads/DNx-ARINC-664-Manual.pdf) (Nov 2023), [Molina et al. 2020](https://eejournal.ktu.lt/index.php/elt/article/view/26008/14473), [TUM NET-2012-08-1](https://www.net.in.tum.de/fileadmin/TUM/NET/NET-2012-08-1/NET-2012-08-1_09.pdf) and [arXiv:1805.09256](https://arxiv.org/pdf/1805.09256).
+
+**Expiry is the least certain rule.** No source gives a retention time. UEI p. 34 lists "SkewMax exceeded: rdnd_skewmax++ (continue)" and then "Already Received On Other Bus: rdnd_drop++ (done)". "(continue)" is ambiguous:
+
+- If it means "go to the next line", as the checksum lines on p. 33 suggest, the late copy is counted and still dropped. That conflicts with our expiry.
+- If it means "leave this stage", as it must for "Sequence Number is 0" in the integrity check, the late copy is accepted. That fits our expiry.
+
+A literal reading of arXiv p. 16 ("any other frame with the same sequence number is discarded") and TUM p. 73 has no time limit, so it also conflicts with expiry, although SNs repeat after 255 frames and cannot be remembered forever.
+
+**At-most-once delivery** is claimed only for conforming traffic whose repeats all arrive within SkewMax of the latest delivery. A B copy labeled `skew_violation` arrives after the window, so its frame shows `deliver` twice. That is the model, not a labeling error.
+
+**Sequence number reuse** (ASSUMED premise): `255 x BAG - J - D > SkewMax`.
+
+- J is the maximum delay of emission after the start of a BAG slot. The limit is 500 us (CONFIRMED: arXiv p. 14, Molina p. 12).
+- D is the largest minus the smallest transit delay, from actual emission to arrival, over both networks and all frames of the VL. It starts at emission, so it does not count J twice.
+- It is a premise about a conforming sender with consecutive SNs. Anomaly traffic may break it: replays repeat an SN, a BAG violation shortens the cycle, an SN gap skips ahead and a reset restarts the count.
+- The schema allows configurations that break it (SkewMax near 253 x BAG with a large D). A new frame can then be discarded as a repeat.
+
+Limits:
+
+- SN 0 (reset) is out of model. A later SN 0 always fails our integrity check, while UEI p. 34 exempts it. With resync the next 1 or 2 is then accepted; without resync it is dropped unless it fits the old previous SN.
+- Frames over Lmax and frames with a bad checksum reach redundancy management. UEI p. 33 drops the first and continues on the second. A bad copy can be delivered and suppress the good one. TUM p. 73 uses the first frame with a valid checksum.
+- The skew detector has a 2 us tolerance and the receiver has none, so a copy 1 to 2 us past SkewMax is outside the window but not labeled `skew_violation`.
+- The corpus does not exercise SkewMax above BAG (it uses 25% of BAG), a copy at the SkewMax boundary, or SN reuse by a conforming sender. The fixtures do.
+- `single_frame_loss` skips an SN without leaving an empty send slot, so that SN cycle is 254 slots instead of 255.
+- On Windows the `pcap` paths in the truth files use backslashes, so truth files are not byte-identical across operating systems.
+
+**The fixtures** in `cases/receiver_cases.json` check the model without the corpus. Their expected decisions were written by hand, each with its premises and reasoning, and never come from `oracle.decisions()` (the ones in the truth files do). Where a rule is ASSUMED, they test our stated model, not ARINC 664 Part 7.
+
+```
+python -m pytest tests/test_afdx_receiver.py
+```
+
 ### How we know the labels are right
 
 `afdx_oracle.py` is a separate checker that reads only the pcap files, finds the problems on its own, and must agree with the labels. This includes the timestamp of every BAG and SkewMax violation. The tests also check that scenarios with no anomalies contain none.
@@ -207,6 +263,7 @@ We also add traffic that looks wrong but is allowed, and none of it is labeled a
 - Corrupted and injected frames are altered only in the application payload, never in the trailer, so the UDP checksum covers every altered byte. Injection also recomputes that checksum.
 - The checker is our own code, so it is a cross-check but not independent proof. Wireshark or tshark would be an independent one.
 - Sequence-number gaps and replays are checked by whether the receiver rejects the frame, not by a separate detector.
+- The receiver decisions in the truth files come from our own receiver model. The independent check is the fixtures.
 - Jitter and sequence-number reset (0) are not covered.
 
 
