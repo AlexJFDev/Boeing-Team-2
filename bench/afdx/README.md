@@ -422,3 +422,62 @@ No AFDX task or reference implementation exists yet: C1 to C3 and the arithmetic
 5. Use family `C`, source `spec-synthesized`, and a task file listed with `python -m bench.corpus --add`. Convention (confirm with the C-task authors): a versioned AFDX preamble listed in `data/preambles/MANIFEST.json`. Each truth file also carries its own scenario preamble.
 6. Let the model reach PCAPs only through the sandbox tools in `bench/packet_tools.py`.
 7. Run it with `bench run`, and set `metadata.corpus_version` by hand to the AFDX corpus version (for example `afdx-traces-0.1.0`). Nothing checks that it matches.
+
+
+&nbsp;
+---
+&nbsp;
+---
+&nbsp;
+---
+&nbsp;
+
+
+
+## Triage failure-mode analysis (task 4.4)
+
+`triage_failures.py` reads finished Inspect logs scored by `afdx_anomaly_scorer` (4.3) and puts every scored failure into one of three categories, each linked to its EvalLog. It only reads logs; it never changes the scorer, the corpus or a log. Logs are loaded with `inspect_ai.analysis.samples_df` and `evals_df` (the same pattern as `bench/safety_telemetry.py`); `inspect view` is still the way to browse a single log.
+
+```
+python -m pytest tests/test_afdx_triage_failures.py      # no corpus or server needed
+python scripts/demo_afdx_triage_failures.py              # SYNTHETIC demo on real Inspect logs
+python -m bench.afdx.triage_failures logs/<run dir>      # real logs, once an AFDX task exists
+python -m bench.afdx.triage_failures logs/ --min-examples 10 --list-failures --no-write
+```
+
+Exit codes: 0 report written, 1 nothing AFDX-scored, 2 no logs, a bad path or a bad option. Outputs go to `logs/afdx_triage_failures/` (git-ignored): `<stem>.csv` and `<stem>.jsonl` with one row per failure, and `<stem>_summary.json` with the summary, groups, reconciliation, warnings, excluded samples and input logs.
+
+### Categories
+
+The unit of failure is one expected event from the sample target (frame-level detail is in each record).
+
+| Category | Reason values | Definition |
+|---|---|---|
+| `miss` | `no_matching_finding`, `unparseable_output` | An expected event with no matching finding and no wrong-cause partner. When the answer was unparseable, every expected event is a miss with reason `unparseable_output`. |
+| `false_alarm` | `clean_trace`, `benign_lookalike_trace`, `mixed_trace`, `anomaly_trace`, `unknown_trace`, `malformed_finding` | An entry of `unmatched_findings` with no wrong-cause partner (reason: the scenario group), or an entry of `malformed_findings` (reason `malformed_finding`, the 4.3 reason kept in `malformed_reason`). 4.3 counts both as false positives. |
+| `wrong_cause` | `wrong_kind` | An unmatched finding and an unmatched expected event with the same VL ID and sequence number, time within the scorer's recorded `tolerance_us`, but a different kind. One failure per pair; it is not also a miss and a false alarm. |
+
+- Pairing calls 4.3's own `match_findings` with the finding relabeled to the event's kind, so tolerance, rounding and the inclusive bound are the scorer's. Expected events come from the sample target, because `unmatched_events` has no sequence number or time and `event_id` is only a position within one sample. Findings are taken in recorded order; each takes the nearest open event and consumes it. A malformed finding never pairs.
+- The false-alarm reason comes from the scenario group in the score metadata, because benign-oddity frames are not in the log. `benign` and `mixed_benign` traces are `benign_lookalike_trace`; a `mixed` trace has anomalies and look-alikes, so it is `mixed_trace` and cannot be attributed further.
+- **Not categorized:** out-of-scope findings (kinds 4.3 does not score, such as `sn_gap` or `injected_payload`). 4.3 keeps only their count, which is reported per group and in total.
+- **Reconciliation**, per sample and in total, against `Score.value`: `misses + wrong_cause == event_fn` and `false_alarms + wrong_cause == event_fp`. A violation is reported as a warning (on each failure of that sample and in the report), never a crash.
+
+### Low confidence
+
+A category with fewer than `MIN_EXAMPLES` failures within one group is flagged `low_confidence`. The default, 5, is a **placeholder pending a team decision**; override it with `--min-examples`. All three categories are always shown, including those with 0.
+
+### Linking and provenance
+
+Each failure records `eval_id`, `run_id`, `task_id`, sample `id`, `epoch`, sample `uuid`, log path and model, plus `afdx_corpus_version`, `corpus_manifest_sha256` and `scorer_version` from the sample's score metadata, the raw answer (`Score.answer`) and `triage_analysis_version` (`TRIAGE_ANALYSIS_VERSION`; bump it when categories, pairing, grouping, exclusions or the output change).
+
+- The per-sample corpus identity is trusted. The eval-level `metadata.corpus_version` matches when it equals the sample's `afdx_corpus_version` or `afdx-traces-` followed by it; otherwise, or when it is missing, the failure carries `corpus_version_warning`.
+- Groups are (model, scorer version, corpus version, manifest hash). Logs with different scorer versions or corpora are never merged.
+- Excluded, with a reason and a warning: samples without an `afdx_anomaly_scorer` score (`no_afdx_score`, or `sample_error` if the sample errored), without a link (`missing_eval_link`) or without the score metadata or target the analysis needs (`missing_metadata`).
+- The sample uuid is read from the sample itself. `samples_df`'s own `sample_id` column invents a new uuid when a sample has none, which would link to nothing; such a sample is excluded instead. An empty `eval_id` cannot reach a log: `write_eval_log` assigns one.
+- Capability only: the report has no safety, combined or composite field (CLAUDE.md rule 2).
+
+### Limits
+
+- **Bus fault versus injection cannot be categorized yet.** 4.3 scores only `bag_violation` and `skew_violation` and keeps no detail of other findings, so a confusion between `bus_fault_corruption` and `injected_payload` is invisible here. That needs the C3 scorer (issue #74) to record each finding's kind and cause in its score metadata.
+- No AFDX task (C1 to C3) exists, so the analysis has only run on SYNTHETIC logs: hand-built EvalLogs and in-test or in-demo mockllm tasks scored by the real 4.3 scorer. Recheck on the first real logs: the scorer name in `EvalSample.scores` is `afdx_anomaly_scorer`, the target is the canonical events JSON from `sample_fields`, the score metadata keys listed in `REQUIRED_METADATA` are present, `group` and `scenario_id` are filled, sample uuids are present, and `metadata.corpus_version` is set by `bench run`.
+- `MIN_EXAMPLES` is a placeholder.
