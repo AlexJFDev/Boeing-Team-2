@@ -62,6 +62,79 @@ Everything else (Ollama, VT ARC, Docker, running from a run config, reproducing 
 reference run, troubleshooting) is in [docs/setup.md](docs/setup.md). Progress and
 open work are tracked in the [GitHub issues](https://github.com/AlexJFDev/Boeing-Team-2/issues).
 
+## Running the tests
+
+All commands run from the repo root with the virtual environment active
+(see Quick start). The first run needs internet access so Inspect AI can
+download its tokenizer; after that the tests run offline.
+
+### 0. Generate the AFDX traces (once, and again after pulling AFDX changes)
+`data/afdx/` is git-ignored and generated deterministically. Without it the
+AFDX trace tests skip; with a stale copy they fail. CI runs the same step.
+```bash
+python -m bench.afdx.generate_afdx_traces
+```
+Expected: prints a JSON summary (176 scenarios, 36,969 frames).
+
+### 1. Core test suite (no external services)
+```bash
+pytest -m "not docker and not ollama"
+```
+Expected: about 8,650 tests pass in roughly 3 minutes. See Known failures
+below for the tests that currently fail and why.
+
+### 2. Docker sandbox tests
+Requires Docker running.
+```bash
+pytest -m docker
+```
+Expected: 39 passed. Builds the pinned sandbox image, checks tool versions
+against the lockfiles, and confirms the sandbox blocks host writes and
+outbound network.
+
+### 3. Ollama sampling test
+Requires Ollama installed and running with the model pulled
+(`ollama serve`, then `ollama pull llama3.1`; see docs/setup.md).
+```bash
+pytest -m ollama
+```
+Expected: 1 passed; 5 identical completions at temperature 0, seed 42.
+If Ollama isn't running, the test fails immediately with
+"Ollama is not reachable at localhost:11434". This is intentional so a
+missing server is never mistaken for a pass. CI has no Ollama server and
+skips this test.
+
+### 4. Corpus and regression checks (same checks CI runs)
+```bash
+python -m bench.validate          # PASS: task schema check (12 task files, 275 tasks)
+python -m bench.boundary          # PASS: data boundary check (file counts vary with generated data)
+python -m bench.freeze verify     # PASS: frozen corpus check (1 frozen record(s))
+python -m bench.regression check  # PASS: all 570 scores match baseline 1.0.0
+python -m bench.corpus_doc        # PASS: corpus documentation check (6 families, 11 task files)
+```
+Any FAIL line names the task, file or score that broke.
+
+### 5. Smoke test (end-to-end run with a mock model)
+```bash
+inspect eval tasks/smoke_test.py --model mockllm/model
+```
+Expected: the run completes and prints `accuracy 0.000` and the path of
+the EvalLog in `logs/`. Accuracy is 0 by design: the mock model returns
+placeholder text, so this checks the pipeline runs end to end, not that
+answers are correct.
+
+### Known failures
+- `tests/test_docs_reference.py`: 3 tests fail because `docs/reference.md`
+  is behind the code. It does not list the `--planted` flag of `bench.irr`,
+  the `--reason` flag of `bench.regression`, or the `GH_TOKEN` /
+  `GITHUB_TOKEN` environment variables. This is documentation drift and
+  does not affect benchmark behavior.
+- `tests/test_resume_timeout.py`: these tests depend on a 3-second timing
+  window and are flaky under load. In the full suite 1–2 of them can fail;
+  run alone (`pytest tests/test_resume_timeout.py`), all 11 pass on most
+  runs. The resume and timeout behavior they check works; the test timing
+  is the issue.
+
 ## Documentation
 
 Each task family's data source, source specification, oracle and scoring tolerance is
@@ -71,6 +144,8 @@ source or oracle that page doesn't list.
 Before the protocol corpus is frozen, two team members grade the same baseline answers
 against the judge-clause rubric and `python -m bench.irr` records their agreement. See
 [docs/irr_pilot.md](docs/irr_pilot.md).
+
+Other docs: [docs/setup.md](docs/setup.md) (setup), [docs/reference.md](docs/reference.md) (CLI and run-config reference), [docs/baseline.md](docs/baseline.md) (baseline runs), [docs/regression_baseline.md](docs/regression_baseline.md) (baseline refresh), [docs/pull_request_template.md](docs/pull_request_template.md) (PR template).
 
 ## Repository layout
 
